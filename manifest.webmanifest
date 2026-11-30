@@ -1,0 +1,39 @@
+{
+  "id": "./",
+  "name": "NovelKu — Perpustakaan Novel Pribadi",
+  "short_name": "NovelKu",
+  "description": "Upload, kelola volume & chapter, lalu baca novelmu sendiri. Tanpa server, gratis, dan bisa dipasang di HP.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "categories": ["books", "entertainment", "productivity"],
+  "background_color": "#0d0f1c",
+  "theme_color": "#0d0f1c",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Upload novel",
+      "short_name": "Upload",
+      "description": "Tambah novel atau chapter baru",
+      "url": "./#/upload",
+      "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Pengaturan",
+      "short_name": "Pengaturan",
+      "description": "Tema, cadangan, dan pengaturan baca",
+      "url": "./#/settings",
+      "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    }
+  ]
+}

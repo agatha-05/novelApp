@@ -1,0 +1,3435 @@
+(() => {
+  "use strict";
+
+  /* ==========================================================
+     Konstanta & helper umum
+     ========================================================== */
+
+  const DB_NAME = "novelku-db";
+  const DB_VERSION = 3;
+
+  const DEFAULT_SETTINGS = {
+    theme: "dark",
+    fontSize: 19,
+    lineHeight: 1.85,
+    fontFamily: "serif",
+    width: 760,
+    ttsVoice: "",
+    ttsRate: 1,
+    focusMode: false
+  };
+
+  const SUPPORTED_EXT = ["txt", "md", "markdown", "text", "html", "htm", "pdf"];
+  const HIGHLIGHT_COLORS = ["yellow", "green", "blue", "pink"];
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+  const ENTITIES = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  };
+
+  function esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => ENTITIES[char]);
+  }
+
+  function uid(prefix = "id") {
+    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+  }
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function debounce(fn, wait) {
+    let timer = null;
+    let lastArgs = [];
+
+    function debounced(...args) {
+      lastArgs = args;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        fn(...lastArgs);
+      }, wait);
+    }
+
+    debounced.flush = async () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+        await fn(...lastArgs);
+      }
+    };
+
+    return debounced;
+  }
+
+  function formatDate(timestamp) {
+    if (!timestamp) return "—";
+    return new Intl.DateTimeFormat("id-ID", {
+      day: "numeric",
+      month: "short",
+      year: "numeric"
+    }).format(new Date(timestamp));
+  }
+
+  function dateKey(timestamp = Date.now()) {
+    const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${date.getFullYear()}-${month}-${day}`;
+  }
+
+  function shiftDateKey(key, days) {
+    const [year, month, day] = String(key).split("-").map(Number);
+    const date = new Date(year, (month || 1) - 1, day || 1);
+    date.setDate(date.getDate() + days);
+    return dateKey(date);
+  }
+
+  function formatDuration(seconds) {
+    const total = Math.floor(Number(seconds) || 0);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    if (hours) return `${hours} jam ${minutes} menit`;
+    if (minutes) return `${minutes} menit`;
+    return `${total} detik`;
+  }
+
+  function formatNumber(value) {
+    return Number(value || 0).toLocaleString("id-ID");
+  }
+
+  function formatSize(bytes) {
+    const size = Number(bytes || 0);
+    if (size < 1024) return `${size} B`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function wordCount(text) {
+    return (String(text || "").trim().match(/\S+/g) || []).length;
+  }
+
+  const ICONS = {
+    book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    upload: '<path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21h-4v-.08a1.7 1.7 0 0 0-1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06L4.2 16.93l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3v-4h.08A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3.04V3h4v.08A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.4 9c.13.6.66 1 1.28 1H21v4h-.08c-.62 0-1.15.4-1.28 1Z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    back: '<path d="M15 18l-6-6 6-6"/>',
+    left: '<path d="M15 18l-6-6 6-6"/>',
+    right: '<path d="M9 18l6-6-6-6"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+    sliders: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+    download: '<path d="M12 4v12m0 0 4.5-4.5M12 16l-4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7"/><path d="M10 11v5M14 11v5"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
+    check: '<path d="m5 12 4 4 10-10"/>',
+    close: '<path d="M18 6 6 18M6 6l12 12"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    bookmark: '<path d="M6 4h12v17l-6-4-6 4V4Z"/>',
+    highlighter: '<path d="m4 20 4.5-1 10-10-3.5-3.5-10 10Z"/><path d="m14 6.5 3.5 3.5M4 20h16"/>',
+    speaker: '<path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="M17 9a4 4 0 0 1 0 6"/>',
+    play: '<path d="M8 5v14l11-7Z"/>',
+    pause: '<path d="M8 5v14M16 5v14"/>',
+    stop: '<rect x="7" y="7" width="10" height="10" rx="1"/>',
+    focus: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="12" cy="12" r="2.5"/>',
+    flame: '<path d="M12 3c1.2 3-2 4-2 7a2 2 0 0 0 4 0c3 3 3 6 1 8a5 5 0 0 1-8-4c0-4 5-5 5-11Z"/>',
+    up: '<path d="m6 14 6-6 6 6"/>',
+    down: '<path d="m6 10 6 6 6-6"/>'
+  };
+
+  function icon(name, className = "icon") {
+    return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.book}</svg>`;
+  }
+
+  /* ==========================================================
+     IndexedDB
+     ========================================================== */
+
+  let dbPromise = null;
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+
+    dbPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains("novels")) db.createObjectStore("novels", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("volumes")) db.createObjectStore("volumes", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("chapters")) db.createObjectStore("chapters", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("bookmarks")) db.createObjectStore("bookmarks", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("highlights")) db.createObjectStore("highlights", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("readingDays")) db.createObjectStore("readingDays", { keyPath: "date" });
+        if (!db.objectStoreNames.contains("settings")) db.createObjectStore("settings", { keyPath: "key" });
+        if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", { keyPath: "key" });
+      };
+
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("Database sedang dipakai tab lain. Tutup tab lain lalu muat ulang."));
+    });
+
+    return dbPromise;
+  }
+
+  function requestAsPromise(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function getAll(storeName) {
+    const db = await openDB();
+    return requestAsPromise(db.transaction(storeName, "readonly").objectStore(storeName).getAll());
+  }
+
+  async function getOne(storeName, key) {
+    const db = await openDB();
+    return requestAsPromise(db.transaction(storeName, "readonly").objectStore(storeName).get(key));
+  }
+
+  async function putOne(storeName, value) {
+    const db = await openDB();
+    return requestAsPromise(db.transaction(storeName, "readwrite").objectStore(storeName).put(value));
+  }
+
+  async function deleteOne(storeName, key) {
+    const db = await openDB();
+    return requestAsPromise(db.transaction(storeName, "readwrite").objectStore(storeName).delete(key));
+  }
+
+  async function putMany(storeName, values) {
+    if (!values.length) return;
+    const db = await openDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, "readwrite");
+      const store = transaction.objectStore(storeName);
+      values.forEach((value) => store.put(value));
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
+  async function clearStore(storeName) {
+    const db = await openDB();
+    return requestAsPromise(db.transaction(storeName, "readwrite").objectStore(storeName).clear());
+  }
+
+  async function deleteMany(storeName, keys) {
+    if (!keys.length) return;
+    const db = await openDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(storeName, "readwrite");
+      const store = transaction.objectStore(storeName);
+      keys.forEach((key) => store.delete(key));
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
+  /* ==========================================================
+     State
+     ========================================================== */
+
+  function parseHash() {
+    const raw = (location.hash || "").replace(/^#\/?/, "");
+    const [pathPart = "", queryPart = ""] = raw.split("?");
+    const parts = pathPart.split("/").filter(Boolean).map((part) => {
+      try { return decodeURIComponent(part); } catch { return part; }
+    });
+
+    return {
+      name: parts[0] || "library",
+      params: parts.slice(1),
+      query: new URLSearchParams(queryPart)
+    };
+  }
+
+  const state = {
+    novels: [],
+    volumes: [],
+    chapters: [],
+    bookmarks: [],
+    highlights: [],
+    readingDays: [],
+    settings: { ...DEFAULT_SETTINGS },
+    route: parseHash(),
+    ui: { search: "", sort: "updated", uploadMode: "folder" },
+    upload: {
+      boundKey: null,
+      mode: "folder",
+      novelId: null,
+      targetVolumeId: null,
+      novel: { title: "", author: "", description: "", cover: "" },
+      volumes: [],
+      folderFiles: [],
+      folderParsed: []
+    },
+    reader: {
+      chapterId: null,
+      progress: 0,
+      restoreProgress: 0,
+      restoring: false,
+      focusBlock: null,
+      blocks: []
+    },
+    search: { chapterId: null, open: false, query: "", hits: [], index: 0 },
+    tts: { chapterId: null, utterance: null, playing: false, paused: false },
+    pendingImport: null,
+    installPrompt: null,
+    installDismissed: false,
+    installed: false,
+    booted: false
+  };
+
+  async function loadAll() {
+    const [novels, volumes, chapters, bookmarks, highlights, readingDays, settingsRecord] = await Promise.all([
+      getAll("novels"),
+      getAll("volumes"),
+      getAll("chapters"),
+      getAll("bookmarks"),
+      getAll("highlights"),
+      getAll("readingDays"),
+      getOne("settings", "app")
+    ]);
+
+    state.novels = novels;
+    state.volumes = volumes;
+    state.chapters = chapters;
+    state.bookmarks = bookmarks;
+    state.highlights = highlights;
+    state.readingDays = readingDays;
+    state.settings = { ...DEFAULT_SETTINGS, ...(settingsRecord?.value || {}) };
+    applySettings();
+  }
+
+  async function saveSettings(patch) {
+    state.settings = { ...state.settings, ...patch };
+    await putOne("settings", { key: "app", value: state.settings });
+    applySettings();
+  }
+
+  function applySettings() {
+    const settings = state.settings;
+    document.documentElement.dataset.theme = settings.theme;
+
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--reader-font-size", `${settings.fontSize}px`);
+    rootStyle.setProperty("--reader-line-height", String(settings.lineHeight));
+    rootStyle.setProperty("--reader-width", `${settings.width}px`);
+    rootStyle.setProperty(
+      "--reader-font-family",
+      settings.fontFamily === "sans"
+        ? '"Segoe UI", system-ui, sans-serif'
+        : settings.fontFamily === "mono"
+          ? 'Consolas, "Courier New", monospace'
+          : 'Georgia, "Times New Roman", serif'
+    );
+
+    document.body.classList.toggle("reader-active", state.route.name === "read");
+    document.body.classList.toggle("focus-mode", state.route.name === "read" && !!settings.focusMode);
+
+    const themeMeta = $('meta[name="theme-color"]');
+    if (themeMeta) {
+      const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+      themeMeta.setAttribute("content", bg || "#0d0f1c");
+    }
+  }
+
+  /* ==========================================================
+     Data turunan
+     ========================================================== */
+
+  function novelById(id) {
+    return state.novels.find((novel) => novel.id === id) || null;
+  }
+
+  function chapterById(id) {
+    return state.chapters.find((chapter) => chapter.id === id) || null;
+  }
+
+  function volumesOf(novelId) {
+    return state.volumes
+      .filter((volume) => volume.novelId === novelId)
+      .sort((a, b) => a.number - b.number || a.title.localeCompare(b.title));
+  }
+
+  function chaptersOfVolume(volumeId) {
+    return state.chapters
+      .filter((chapter) => chapter.volumeId === volumeId)
+      .sort((a, b) => a.number - b.number || a.title.localeCompare(b.title));
+  }
+
+  function chaptersOfNovel(novelId) {
+    return state.chapters
+      .filter((chapter) => chapter.novelId === novelId)
+      .sort((a, b) => {
+        const va = volumesOf(novelId).find((v) => v.id === a.volumeId)?.number ?? 0;
+        const vb = volumesOf(novelId).find((v) => v.id === b.volumeId)?.number ?? 0;
+        return va - vb || a.number - b.number || a.title.localeCompare(b.title);
+      });
+  }
+
+  function lastReadChapter(novelId) {
+    const chapters = chaptersOfNovel(novelId);
+    return chapters
+      .filter((chapter) => chapter.lastReadAt)
+      .sort((a, b) => b.lastReadAt - a.lastReadAt)[0] || null;
+  }
+
+  function bookmarksOfNovel(novelId) {
+    return state.bookmarks
+      .filter((bookmark) => bookmark.novelId === novelId)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  function bookmarksOfChapter(chapterId) {
+    return state.bookmarks
+      .filter((bookmark) => bookmark.chapterId === chapterId)
+      .sort((a, b) => a.percent - b.percent);
+  }
+
+  function readingHistory(limit = 20) {
+    return state.chapters
+      .filter((chapter) => chapter.lastReadAt)
+      .sort((a, b) => b.lastReadAt - a.lastReadAt)
+      .slice(0, limit);
+  }
+
+  function highlightsOfChapter(chapterId) {
+    return state.highlights
+      .filter((highlight) => highlight.chapterId === chapterId)
+      .sort((a, b) => a.blockIndex - b.blockIndex);
+  }
+
+  function highlightsOfNovel(novelId) {
+    return state.highlights
+      .filter((highlight) => highlight.novelId === novelId)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  function readingStats() {
+    const byDate = new Map(state.readingDays.map((day) => [day.date, day]));
+    const totalSeconds = state.readingDays.reduce((sum, day) => sum + Number(day.seconds || 0), 0);
+    const chaptersDone = state.readingDays.reduce((sum, day) => sum + Number(day.chapters || 0), 0);
+
+    let cursor = dateKey();
+    if (!byDate.get(cursor)) cursor = shiftDateKey(cursor, -1);
+
+    let streak = 0;
+    while (byDate.get(cursor) && Number(byDate.get(cursor).seconds || 0) > 0) {
+      streak += 1;
+      cursor = shiftDateKey(cursor, -1);
+    }
+
+    return { totalSeconds, chaptersDone, streak };
+  }
+
+  function novelProgress(novelId) {
+    const chapters = chaptersOfNovel(novelId);
+    if (!chapters.length) return 0;
+
+    const last = lastReadChapter(novelId);
+    if (!last) return 0;
+
+    const index = chapters.findIndex((chapter) => chapter.id === last.id);
+    if (index < 0) return 0;
+
+    return clamp(Math.round(((index + (last.progress || 0) / 100) / chapters.length) * 100), 0, 100);
+  }
+
+  function sortedNovels() {
+    const list = [...state.novels];
+
+    switch (state.ui.sort) {
+      case "title":
+        return list.sort((a, b) => a.title.localeCompare(b.title, "id"));
+      case "chapters":
+        return list.sort((a, b) => chaptersOfNovel(b.id).length - chaptersOfNovel(a.id).length);
+      case "progress":
+        return list.sort((a, b) => novelProgress(b.id) - novelProgress(a.id));
+      default:
+        return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    }
+  }
+
+  async function go(path) {
+    if (state.route.name === "read") await flushProgress();
+    location.hash = `#/${String(path).replace(/^#?\/?/, "")}`;
+  }
+
+  /* ==========================================================
+     Data contoh (sekali saat database kosong)
+     ========================================================== */
+
+  const SAMPLE_TEXT_1 = `Hujan pertama turun saat kota sedang tidur.
+
+Rani duduk di teras kecil rumah kayu itu, memeluk buku catatan yang halamannya sudah menguning. Di halaman terakhir, ada satu kalimat yang selalu ia baca ulang: "Kalau cerita ini berakhir, jangan biarkan kata 'selesai' berdiri sendiri."
+
+Ia tidak tahu siapa yang menulisnya. Paman Bima pernah bilang, buku itu ditemukan di rak perpustakaan yang sudah tutup sejak tahun sembilan puluh.
+
+Di kejauhan, lonceng gereja berdentang dua belas kali. Rani menoleh. Seorang anak kecil berdiri di bawah pohon mangga, memegang payung yang terlalu besar untuknya.
+
+"Mbak," katanya, " ada surat untukmu.
+
+Tapi tidak ada yang tahu nama saya, pikir Rani. Ia tetap mengambil amplop itu. Di dalamnya hanya ada sepotong kertas bertuliskan: Baca bab dua.`;
+
+  const SAMPLE_TEXT_2 = `Surat itu berbau kertas lama dan sedikit kopi.
+
+Rani membuka pintu perpustakaan yang ternyata tidak benar-benar tutup. Pintunya hanya lupa diberi kunci. Debu beterbangan ketika ia melangkah masuk.
+
+Di meja depan, ada buku catatan lain. Sampulnya sama persis dengan punya dia.
+
+"Kamu datang juga," tulis halaman pertama.
+
+Rani tersenyum kecil. Kalau ini mimpi, ia tidak ingin bangun. Di luar, hujan masih turun, tapi kini terasa lebih hangat.`;
+
+  const SAMPLE_TEXT_3 = `Lima tahun kemudian, Rani menjadi penulis.
+
+Ia tidak pernah bertemu anak kecil dengan payung itu lagi. Namun setiap kali merangkai kalimat, ia selalu menyisakan satu halaman kosong di akhir naskah.
+
+Untuk kemungkinan bahwa cerita tidak pernah benar-benar selesai.
+
+Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu ditulis dengan tangan yang sama. Selalu dimulai dengan kata: "Lanjutkan."`;
+
+  async function insertSample() {
+    const now = Date.now();
+    const novelId = uid("novel");
+    const novel = {
+      id: novelId,
+      title: "Hujan di Langit Kertas",
+      author: "NovelKu",
+      description: "Novel contoh untuk menunjukkan cara kerja aplikasi. Hapus saja kalau kamu mau mulai dari kosong.",
+      cover: "",
+      createdAt: now,
+      updatedAt: now,
+      isSample: true
+    };
+
+    const volumeDefs = [
+      { number: 1, title: "Volume 1 — Awal", chapters: [
+        { number: 1, title: "Hujan Pertama", content: SAMPLE_TEXT_1 },
+        { number: 2, title: "Surat Tanpa Nama", content: SAMPLE_TEXT_2 }
+      ]},
+      { number: 2, title: "Volume 2 — Lanjutan", chapters: [
+        { number: 3, title: "Lanjutkan", content: SAMPLE_TEXT_3 }
+      ]}
+    ];
+
+    const volumes = [];
+    const chapters = [];
+
+    volumeDefs.forEach((definition) => {
+      const volumeId = uid("vol");
+      volumes.push({
+        id: volumeId,
+        novelId,
+        number: definition.number,
+        title: definition.title,
+        createdAt: now
+      });
+
+      definition.chapters.forEach((chapter) => {
+        chapters.push({
+          id: uid("chap"),
+          novelId,
+          volumeId,
+          number: chapter.number,
+          title: chapter.title,
+          content: chapter.content,
+          fileName: "contoh.txt",
+          size: chapter.content.length,
+          progress: 0,
+          lastReadAt: null,
+          createdAt: now,
+          updatedAt: now
+        });
+      });
+    });
+
+    await putOne("novels", novel);
+    await putMany("volumes", volumes);
+    await putMany("chapters", chapters);
+  }
+
+  async function seedIfEmpty(force = false) {
+    const flag = await getOne("meta", "seeded");
+    if (flag && !force) return;
+
+    const novels = await getAll("novels");
+    if (!novels.length || force) {
+      if (force) {
+        await Promise.all(["novels", "volumes", "chapters", "bookmarks", "highlights", "readingDays"].map(clearStore));
+      }
+      await insertSample();
+    }
+
+    await putOne("meta", { key: "seeded", value: true });
+  }
+
+  /* ==========================================================
+     Render halaman: shell, perpustakaan, detail novel
+     ========================================================== */
+
+  function header(active = "library") {
+    return `
+      <header class="topbar">
+        <div class="topbar-inner">
+          <a href="#/library" class="brand">
+            <span class="brand-mark">📖</span>
+            <span>NovelKu</span>
+          </a>
+          <nav class="nav" aria-label="Navigasi utama">
+            <a href="#/library" class="${active === "library" ? "active" : ""}" aria-label="Perpustakaan" title="Perpustakaan">${icon("book")}<span class="nav-text">Perpustakaan</span></a>
+            <a href="#/upload" class="${active === "upload" ? "active" : ""}" aria-label="Upload" title="Upload">${icon("upload")}<span class="nav-text">Upload</span></a>
+            <a href="#/settings" class="${active === "settings" ? "active" : ""}" aria-label="Pengaturan" title="Pengaturan">${icon("settings")}<span class="nav-text">Pengaturan</span></a>
+          </nav>
+        </div>
+      </header>`;
+  }
+
+  function coverHtml(novel, className = "") {
+    if (novel.cover) {
+      return `<div class="cover ${className}"><img src="${esc(novel.cover)}" alt="Cover ${esc(novel.title)}" /></div>`;
+    }
+
+    const initial = (novel.title || "?").trim().charAt(0).toUpperCase() || "?";
+    return `
+      <div class="cover ${className}">
+        <div class="cover-placeholder">
+          <div>
+            <span>${esc(initial)}</span>
+            <small>novelku</small>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function novelCard(novel) {
+    const chapters = chaptersOfNovel(novel.id);
+    const progress = novelProgress(novel.id);
+    const last = lastReadChapter(novel.id);
+    const searchText = [novel.title, novel.author, novel.description].join(" ").toLocaleLowerCase("id");
+    const continueId = last?.id || chapters[0]?.id;
+
+    return `
+      <a class="novel-card" href="#/novel/${encodeURIComponent(novel.id)}" data-search="${esc(searchText)}">
+        ${coverHtml(novel)}
+        <div class="novel-card-body">
+          <h3>${esc(novel.title)}</h3>
+          <p class="author">${esc(novel.author || "Penulis tidak diketahui")}</p>
+          <div class="progress-line"><i style="width:${progress}%"></i></div>
+          <div class="progress-meta">
+            <span>${chapters.length} chapter</span>
+            <span>${continueId ? `${progress}%` : "Belum dibaca"}</span>
+          </div>
+        </div>
+      </a>`;
+  }
+
+  function renderLibrary() {
+    const novels = sortedNovels();
+    const totalWords = state.chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
+    const totalVolumes = state.volumes.length;
+    const completed = state.chapters.filter((chapter) => (chapter.progress || 0) >= 100).length;
+    const continued = novels.find((novel) => novelProgress(novel.id) > 0);
+    const reading = readingStats();
+
+    return `
+      ${header("library")}
+      <main class="app-shell">
+        <section class="hero" style="margin-top:26px">
+          <div class="eyebrow">📚 Perpustakaan pribadi</div>
+          <h1>Semua ceritamu, rapi dalam satu tempat.</h1>
+          <p>Upload chapter satu per satu, kelompokkan per volume, lalu lanjutkan membaca kapan saja. Data tersimpan di perangkat ini.</p>
+          <div class="stats">
+            <div class="stat"><strong>${formatNumber(novels.length)}</strong><span>Novel</span></div>
+            <div class="stat"><strong>${formatNumber(totalVolumes)}</strong><span>Volume</span></div>
+            <div class="stat"><strong>${formatNumber(state.chapters.length)}</strong><span>Chapter</span></div>
+            <div class="stat"><strong>${formatNumber(completed)}</strong><span>Selesai</span></div>
+          </div>
+          <div class="reading-summary">
+            <span>${icon("flame", "icon")} <strong>${reading.streak}</strong> hari berturut-turut</span>
+            <span>${icon("clock", "icon")} <strong>${formatDuration(reading.totalSeconds)}</strong> total baca</span>
+            <span>${icon("check", "icon")} <strong>${formatNumber(reading.chaptersDone)}</strong> chapter selesai</span>
+          </div>
+        </section>
+
+        <div class="toolbar">
+          <div class="search-box">
+            ${icon("search")}
+            <input id="search-input" type="search" data-input="search" placeholder="Cari judul, penulis, atau sinopsis..." value="${esc(state.ui.search)}" />
+          </div>
+          <select data-change="sort" aria-label="Urutkan">
+            <option value="updated" ${state.ui.sort === "updated" ? "selected" : ""}>Terbaru diubah</option>
+            <option value="title" ${state.ui.sort === "title" ? "selected" : ""}>Judul A–Z</option>
+            <option value="progress" ${state.ui.sort === "progress" ? "selected" : ""}>Progres baca</option>
+            <option value="chapters" ${state.ui.sort === "chapters" ? "selected" : ""}>Chapter terbanyak</option>
+          </select>
+          <a class="btn btn-primary" href="#/upload">${icon("plus")} Upload novel</a>
+        </div>
+
+        ${
+          state.installPrompt && !state.installed && !state.installDismissed
+            ? `<div class="install-strip">
+                 ${icon("download")}
+                 <span>Pasang NovelKu di HP/laptop supaya bisa dibuka seperti aplikasi.</span>
+                 <button class="btn btn-sm btn-primary" data-action="install-app">Pasang sekarang</button>
+                 <button class="btn btn-sm btn-ghost" data-action="dismiss-install" aria-label="Abaikan">${icon("close")}</button>
+               </div>`
+            : ""
+        }
+
+        <p id="result-count" style="color:var(--muted);font-size:12.5px;margin:0 0 14px">${novels.length} novel · ${formatNumber(totalWords)} kata</p>
+
+        ${
+          novels.length
+            ? `<div class="novel-grid">${novels.map(novelCard).join("")}</div>
+               <div id="no-result" class="empty" hidden style="margin-top:18px">
+                 <div class="empty-icon">🔎</div>
+                 <h2>Tidak ada yang cocok</h2>
+                 <p>Coba kata kunci lain, atau kosongkan kolom pencarian.</p>
+               </div>`
+            : `<div class="empty">
+                 <div class="empty-icon">📖</div>
+                 <h2>Perpustakaan masih kosong</h2>
+                 <p>Mulai dengan mengupload novel pertamamu. Siapkan file chapter per chapter, lalu pilih folder atau tambahkan manual.</p>
+                 <div class="empty-actions">
+                   <a class="btn btn-primary" href="#/upload">${icon("upload")} Upload novel</a>
+                   <button class="btn" data-action="seed-demo">Muat contoh lagi</button>
+                 </div>
+               </div>`
+        }
+
+        ${
+          (() => {
+            const chapter = continued ? lastReadChapter(continued.id) : null;
+            if (!chapter) return "";
+
+            return `
+              <a class="resume-card" href="#/read/${encodeURIComponent(continued.id)}/${encodeURIComponent(chapter.id)}">
+                <span class="resume-icon">${icon("bookmark")}</span>
+                <span class="resume-body">
+                  <strong>Lanjutkan dari terakhir kamu baca</strong>
+                  <span>${esc(continued.title)} · ${esc(chapter.title)} · ${Math.round(chapter.progress || 0)}%</span>
+                </span>
+                <span class="resume-action">Buka ${icon("right")}</span>
+              </a>`;
+          })()
+        }
+      </main>`;
+  }
+
+  function renderNotFound(message = "Halaman tidak ditemukan.") {
+    return `
+      ${header()}
+      <main class="app-shell">
+        <div class="empty" style="margin-top:40px">
+          <div class="empty-icon">🧭</div>
+          <h2>${esc(message)}</h2>
+          <p>Mungkin tautannya salah, atau data sudah dihapus dari perangkat ini.</p>
+          <div class="empty-actions"><a class="btn btn-primary" href="#/library">Kembali ke perpustakaan</a></div>
+        </div>
+      </main>`;
+  }
+
+  function renderDetail(novelId) {
+    const novel = novelById(novelId);
+    if (!novel) return renderNotFound("Novel tidak ditemukan.");
+
+    const volumes = volumesOf(novelId);
+    const chapters = chaptersOfNovel(novelId);
+    const bookmarks = bookmarksOfNovel(novelId);
+    const highlights = highlightsOfNovel(novelId);
+    const words = chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
+    const progress = novelProgress(novelId);
+    const last = lastReadChapter(novelId);
+    const continueId = last?.id || chapters[0]?.id;
+
+    return `
+      ${header("library")}
+      <main class="app-shell">
+        <a class="back-link" href="#/library">${icon("back")} Kembali ke perpustakaan</a>
+
+        <div class="detail-layout">
+          <aside>
+            <div class="detail-cover">${coverHtml(novel)}</div>
+            <div class="chips" style="margin-top:14px">
+              <span class="chip">${volumes.length} volume</span>
+              <span class="chip">${chapters.length} chapter</span>
+              <span class="chip">${formatNumber(words)} kata</span>
+            </div>
+          </aside>
+
+          <section class="detail-info">
+            <div class="eyebrow">Detail novel</div>
+            <h1>${esc(novel.title)}</h1>
+            <div class="detail-author">oleh ${esc(novel.author || "Penulis tidak diketahui")} · diperbarui ${formatDate(novel.updatedAt)}</div>
+            <p class="detail-desc">${esc(novel.description || "Belum ada sinopsis.")}</p>
+
+            <div class="progress-line" style="max-width:420px"><i style="width:${progress}%"></i></div>
+            <div class="progress-meta" style="max-width:420px"><span>Progres membaca</span><span>${progress}%</span></div>
+
+            <div class="detail-actions">
+              ${
+                continueId
+                  ? `<a class="btn btn-primary" href="#/read/${encodeURIComponent(novelId)}/${encodeURIComponent(continueId)}">${icon("book")} ${last ? "Lanjutkan membaca" : "Mulai membaca"}</a>`
+                  : `<button class="btn" data-action="add-chapter-to-volume" data-novel="${esc(novelId)}">${icon("plus")} Tambah chapter</button>`
+              }
+              <button class="btn" data-action="add-volume-to-novel" data-id="${esc(novelId)}">${icon("plus")} Volume baru</button>
+              <button class="btn btn-ghost" data-action="edit-novel" data-id="${esc(novelId)}">${icon("edit")} Edit</button>
+              <button class="btn btn-danger btn-sm" data-action="delete-novel" data-id="${esc(novelId)}">${icon("trash")} Hapus</button>
+            </div>
+
+            <div class="section-title">
+              <h2>Daftar isi</h2>
+              <span style="color:var(--muted);font-size:12px">${volumes.length} volume</span>
+            </div>
+
+            ${
+              volumes.length
+                ? volumes.map((volume) => {
+                    const volumeChapters = chaptersOfVolume(volume.id);
+                    return `
+                      <div class="volume-card">
+                        <div class="volume-head">
+                          <span class="volume-number">${volume.number}</span>
+                          <div>
+                            <strong>${esc(volume.title)}</strong>
+                            <small>${volumeChapters.length} chapter</small>
+                          </div>
+                          <span class="spacer"></span>
+                          <button class="btn btn-sm btn-ghost" data-action="add-chapter-to-volume" data-novel="${esc(novelId)}" data-volume="${esc(volume.id)}">+ Chapter</button>
+                        </div>
+                        <div class="chapter-list">
+                          ${
+                            volumeChapters.length
+                              ? volumeChapters.map((chapter) => {
+                                  const read = chapter.progress || 0;
+                                  const dotClass = read >= 100 ? "read-dot" : read > 0 ? "read-dot partial" : "";
+                                  return `
+                                    <div class="chapter-row">
+                                      <a class="chapter-row-main" href="#/read/${encodeURIComponent(novelId)}/${encodeURIComponent(chapter.id)}">
+                                        <span class="chapter-index">${String(chapter.number).padStart(2, "0")}</span>
+                                        <span>
+                                          <strong>${esc(chapter.title)}</strong>
+                                          <small>${formatNumber(wordCount(chapter.content))} kata · ${esc(chapter.fileName || "manual")}</small>
+                                        </span>
+                                      </a>
+                                      ${bookmarksOfChapter(chapter.id).length ? `<span class="chapter-bookmark" title="Ada penanda">${icon("bookmark")}</span>` : ""}
+                                      ${dotClass ? `<span class="${dotClass}" title="${Math.round(read)}% dibaca"></span>` : ""}
+                                      <button class="btn btn-sm btn-ghost" data-action="delete-chapter" data-id="${esc(chapter.id)}" title="Hapus chapter">${icon("trash")}</button>
+                                    </div>`;
+                                }).join("")
+                              : `<div style="padding:18px;color:var(--muted);font-size:12.5px">Belum ada chapter di volume ini.</div>`
+                          }
+                        </div>
+                      </div>`;
+                  }).join("")
+                : `<div class="empty"><div class="empty-icon">📂</div><h2>Belum ada volume</h2><p>Tambahkan volume baru lalu isi chapter di dalamnya.</p></div>`
+            }
+
+            <div class="section-title">
+              <h2>Penanda</h2>
+              <span style="color:var(--muted);font-size:12px">${bookmarks.length} tersimpan</span>
+            </div>
+
+            ${
+              bookmarks.length
+                ? `<div class="bookmark-list">
+                    ${bookmarks.map((bookmark) => {
+                      const chapter = chapterById(bookmark.chapterId);
+                      return `
+                        <div class="bookmark-item">
+                          <a class="bookmark-item-main" href="#/read/${encodeURIComponent(novelId)}/${encodeURIComponent(bookmark.chapterId)}?at=${Math.round(bookmark.percent || 0)}">
+                            <span class="bookmark-item-icon">${icon("bookmark")}</span>
+                            <span class="bookmark-item-body">
+                              <strong>${esc(chapter?.title || "Chapter")} · ${Math.round(bookmark.percent || 0)}%</strong>
+                              <span>${esc(bookmark.note || "Tanpa catatan")} · ${formatDate(bookmark.createdAt)}</span>
+                            </span>
+                            <span class="bookmark-item-go">${icon("right")}</span>
+                          </a>
+                          <button class="btn btn-icon btn-sm btn-ghost" data-action="delete-bookmark" data-id="${esc(bookmark.id)}" title="Hapus penanda">${icon("trash")}</button>
+                        </div>`;
+                    }).join("")}
+                  </div>`
+                : `<div class="notice">Belum ada penanda. Saat membaca, tekan tombol <strong>Penanda</strong> atau tombol <strong>B</strong> untuk menyimpan posisi.</div>`
+            }
+
+            <div class="section-title">
+              <h2>Sorotan</h2>
+              <span style="color:var(--muted);font-size:12px">${highlights.length} tersimpan</span>
+            </div>
+
+            ${
+              highlights.length
+                ? `<div class="bookmark-list">
+                    ${highlights.map((highlight) => {
+                      const chapter = chapterById(highlight.chapterId);
+                      const color = HIGHLIGHT_COLORS.includes(highlight.color) ? highlight.color : "yellow";
+                      return `
+                        <div class="bookmark-item">
+                          <a class="bookmark-item-main" href="#/read/${encodeURIComponent(novelId)}/${encodeURIComponent(highlight.chapterId)}?block=${Number(highlight.blockIndex) || 0}">
+                            <span class="highlight-dot hl-${color}"></span>
+                            <span class="bookmark-item-body">
+                              <strong>${esc(chapter?.title || "Chapter")} · paragraf ${(Number(highlight.blockIndex) || 0) + 1}</strong>
+                              <span>${esc(String(highlight.text || "").slice(0, 90))}${String(highlight.text || "").length > 90 ? "…" : ""}${highlight.note ? ` · ${esc(highlight.note)}` : ""}</span>
+                            </span>
+                            <span class="bookmark-item-go">${icon("right")}</span>
+                          </a>
+                          <button class="btn btn-icon btn-sm btn-ghost" data-action="delete-highlight" data-id="${esc(highlight.id)}" title="Hapus sorotan">${icon("trash")}</button>
+                        </div>`;
+                    }).join("")}
+                  </div>`
+                : `<div class="notice">Belum ada sorotan. Pilih teks di chapter lalu klik <strong>Sorot paragraf</strong>.</div>`
+            }
+          </section>
+        </div>
+      </main>`;
+  }
+
+  /* ==========================================================
+     Render pembaca
+     ========================================================== */
+
+  function chapterBlocks(text) {
+    return String(text || "")
+      .replace(/\r\n/g, "\n")
+      .split(/\n\s*\n|\n/)
+      .map((block) => block.trim())
+      .filter(Boolean)
+      .map((content, index) => {
+        if (/^-{3,}$/.test(content)) return { index, type: "hr", content };
+
+        const heading = content.match(/^(#{1,3})\s+(.+)$/);
+        if (heading) {
+          return { index, type: `h${Math.min(heading[1].length + 1, 3)}`, content: heading[2] };
+        }
+
+        const quote = content.match(/^>\s?(.*)$/);
+        if (quote) return { index, type: "quote", content: quote[1] };
+
+        return { index, type: "p", content };
+      });
+  }
+
+  function applyHighlightMarks(html, highlights) {
+    const ranges = [];
+
+    highlights.forEach((highlight) => {
+      const needle = esc(String(highlight.text || "").trim());
+      if (!needle) return;
+
+      const haystack = html.toLowerCase();
+      const target = needle.toLowerCase();
+      let from = 0;
+      let position;
+
+      while ((position = haystack.indexOf(target, from)) !== -1 && ranges.length < 60) {
+        ranges.push({
+          start: position,
+          end: position + needle.length,
+          id: highlight.id,
+          color: HIGHLIGHT_COLORS.includes(highlight.color) ? highlight.color : "yellow"
+        });
+        from = position + needle.length;
+      }
+    });
+
+    ranges.sort((a, b) => a.start - b.start);
+    const usable = [];
+    ranges.forEach((range) => {
+      if (!usable.length || range.start >= usable[usable.length - 1].end) usable.push(range);
+    });
+
+    usable.reverse().forEach((range) => {
+      html = `${html.slice(0, range.start)}<mark class="hl hl-${range.color}" data-highlight="${esc(range.id)}">${html.slice(range.start, range.end)}</mark>${html.slice(range.end)}`;
+    });
+
+    return html;
+  }
+
+  function formatContent(chapter) {
+    const blocks = chapterBlocks(chapter.content);
+    state.reader.blocks = blocks;
+
+    if (!blocks.length) return '<p data-block="0"><em>Chapter ini belum ada isinya.</em></p>';
+
+    const chapterHighlights = highlightsOfChapter(chapter.id);
+
+    return blocks.map((block) => {
+      const attr = `data-block="${block.index}"`;
+      if (block.type === "hr") return `<hr ${attr}>`;
+
+      const inner = applyHighlightMarks(esc(block.content).replace(/\n/g, "<br>"), chapterHighlights.filter((highlight) => highlight.blockIndex === block.index));
+
+      if (block.type.startsWith("h")) {
+        const level = Number(block.type.slice(1));
+        return `<h${level} ${attr}>${inner}</h${level}>`;
+      }
+      if (block.type === "quote") return `<blockquote ${attr}>${inner}</blockquote>`;
+      return `<p ${attr}>${inner}</p>`;
+    }).join("");
+  }
+
+  function readerDrawer(novel, volumes, activeChapterId) {
+    const novelBookmarks = bookmarksOfNovel(novel.id);
+    const novelHighlights = highlightsOfNovel(novel.id);
+    const history = readingHistory(20);
+    const voices = window.speechSynthesis ? (window.speechSynthesis.getVoices() || []) : [];
+    const selectedVoice = state.settings.ttsVoice || "";
+
+    return `
+      <button class="drawer-backdrop" id="drawer-backdrop" data-action="close-drawers" aria-label="Tutup panel"></button>
+
+      <aside class="drawer" id="toc-drawer" aria-label="Daftar isi">
+        <div class="drawer-head">
+          <h3>Daftar isi</h3>
+          <button class="btn btn-icon btn-ghost" data-action="close-drawers" aria-label="Tutup">${icon("close")}</button>
+        </div>
+        <p style="color:var(--muted);font-size:12.5px;margin:-8px 0 18px">${esc(novel.title)}</p>
+        ${
+          volumes.length
+            ? volumes.map((volume) => `
+                <div class="drawer-volume">
+                  <strong>${esc(volume.title)}</strong>
+                  ${chaptersOfVolume(volume.id).map((chapter) => `
+                    <a class="toc-item ${chapter.id === activeChapterId ? "active" : ""}" href="#/read/${encodeURIComponent(novel.id)}/${encodeURIComponent(chapter.id)}">
+                      <span class="toc-num">${String(chapter.number).padStart(2, "0")}</span>
+                      <span>${esc(chapter.title)}</span>
+                    </a>`).join("")}
+                </div>`).join("")
+            : '<p style="color:var(--muted);font-size:12.5px">Belum ada chapter.</p>'
+        }
+      </aside>
+
+      <aside class="drawer" id="bookmark-drawer" aria-label="Penanda">
+        <div class="drawer-head">
+          <h3>Penanda saya</h3>
+          <button class="btn btn-icon btn-ghost" data-action="close-drawers" aria-label="Tutup">${icon("close")}</button>
+        </div>
+        <p style="color:var(--muted);font-size:12.5px;margin:-8px 0 18px">${esc(novel.title)} · ${novelBookmarks.length} penanda</p>
+        ${
+          novelBookmarks.length
+            ? novelBookmarks.map((bookmark) => {
+                const chapter = chapterById(bookmark.chapterId);
+                return `
+                  <a class="toc-item bookmark-toc" href="#/read/${encodeURIComponent(novel.id)}/${encodeURIComponent(bookmark.chapterId)}?at=${Math.round(bookmark.percent || 0)}">
+                    <span class="toc-num">${Math.round(bookmark.percent || 0)}%</span>
+                    <span>
+                      <strong>${esc(chapter?.title || "Chapter")}</strong>
+                      <small>${esc(bookmark.note || "Tanpa catatan")} · ${formatDate(bookmark.createdAt)}</small>
+                    </span>
+                  </a>`;
+              }).join("")
+            : '<div class="notice">Belum ada penanda. Tekan tombol <strong>Penanda</strong> atau <strong>B</strong> saat membaca.</div>'
+        }
+      </aside>
+
+      <aside class="drawer" id="history-drawer" aria-label="Riwayat baca">
+        <div class="drawer-head">
+          <h3>Riwayat baca</h3>
+          <button class="btn btn-icon btn-ghost" data-action="close-drawers" aria-label="Tutup">${icon("close")}</button>
+        </div>
+        ${
+          history.length
+            ? history.map((chapter) => {
+                const novelItem = novelById(chapter.novelId);
+                return `
+                  <a class="toc-item" href="#/read/${encodeURIComponent(chapter.novelId)}/${encodeURIComponent(chapter.id)}">
+                    <span class="toc-num">${Math.round(chapter.progress || 0)}%</span>
+                    <span>
+                      <strong>${esc(chapter.title)}</strong>
+                      <small>${esc(novelItem?.title || "Novel")} · ${formatDate(chapter.lastReadAt)}</small>
+                    </span>
+                  </a>`;
+              }).join("")
+            : '<div class="notice">Belum ada riwayat baca.</div>'
+        }
+      </aside>
+
+      <aside class="drawer" id="highlight-drawer" aria-label="Sorotan">
+        <div class="drawer-head">
+          <h3>Sorotan saya</h3>
+          <button class="btn btn-icon btn-ghost" data-action="close-drawers" aria-label="Tutup">${icon("close")}</button>
+        </div>
+        <p style="color:var(--muted);font-size:12.5px;margin:-8px 0 18px">${esc(novel.title)} · ${novelHighlights.length} sorotan</p>
+        ${
+          novelHighlights.length
+            ? novelHighlights.map((highlight) => {
+                const chapter = chapterById(highlight.chapterId);
+                const color = HIGHLIGHT_COLORS.includes(highlight.color) ? highlight.color : "yellow";
+                return `
+                  <div class="toc-item highlight-item">
+                    <span class="highlight-dot hl-${color}"></span>
+                    <a class="highlight-item-main" href="#/read/${encodeURIComponent(novel.id)}/${encodeURIComponent(highlight.chapterId)}?block=${Number(highlight.blockIndex) || 0}">
+                      <strong>${esc(chapter?.title || "Chapter")} · paragraf ${(Number(highlight.blockIndex) || 0) + 1}</strong>
+                      <small>${esc(String(highlight.text || "").slice(0, 90))}${String(highlight.text || "").length > 90 ? "…" : ""}</small>
+                      ${highlight.note ? `<small class="highlight-note">${esc(highlight.note)}</small>` : ""}
+                    </a>
+                    <button class="btn btn-icon btn-sm btn-ghost" data-action="delete-highlight" data-id="${esc(highlight.id)}" title="Hapus sorotan">${icon("trash")}</button>
+                  </div>`;
+              }).join("")
+            : '<div class="notice">Belum ada sorotan. Pilih teks di chapter lalu klik <strong>Sorot paragraf</strong>, atau langsung klik tombolnya di bawah.</div>'
+        }
+      </aside>
+
+      <aside class="drawer" id="tts-drawer" aria-label="Bacakan chapter">
+        <div class="drawer-head">
+          <h3>Bacakan chapter</h3>
+          <button class="btn btn-icon btn-ghost" data-action="close-drawers" aria-label="Tutup">${icon("close")}</button>
+        </div>
+        <div class="tts-controls">
+          <button class="btn btn-primary" data-action="tts-toggle" id="tts-toggle-btn">${icon(state.tts.playing && !state.tts.paused ? "pause" : "play")} ${state.tts.playing && !state.tts.paused ? "Jeda" : "Putar"}</button>
+          <button class="btn btn-ghost" data-action="tts-stop">${icon("stop")} Berhenti</button>
+        </div>
+        <div class="option-row">
+          <div><strong>Suara</strong><small>Pilih suara yang tersedia</small></div>
+          <select data-change="tts-voice" style="max-width:180px;padding:8px;border-radius:10px;background:var(--panel-2);border:1px solid var(--border)">
+            <option value="">Default browser</option>
+            ${voices.map((voice) => `<option value="${esc(voice.voiceURI)}" ${selectedVoice === voice.voiceURI ? "selected" : ""}>${esc(voice.name)} (${esc(voice.lang)})</option>`).join("")}
+          </select>
+        </div>
+        <div class="option-row">
+          <div><strong>Kecepatan</strong><small>${Number(state.settings.ttsRate || 1).toFixed(2)}×</small></div>
+          <div class="range-row">
+            <input type="range" min="0.6" max="1.8" step="0.1" value="${Number(state.settings.ttsRate || 1)}" data-change="tts-rate" />
+            <output id="tts-rate-out">${Number(state.settings.ttsRate || 1).toFixed(1)}×</output>
+          </div>
+        </div>
+        <p class="field-hint" style="margin-top:14px">Bacakan dimulai dari paragraf terdekat posisi baca kamu. Tekan tombol putar lagi untuk menjeda atau melanjutkan.</p>
+      </aside>
+
+      <aside class="drawer" id="settings-drawer" aria-label="Pengaturan baca">
+        <div class="drawer-head">
+          <h3>Pengaturan baca</h3>
+          <button class="btn btn-icon btn-ghost" data-action="close-drawers" aria-label="Tutup">${icon("close")}</button>
+        </div>
+        ${readerSettingsControls()}
+      </aside>`;
+  }
+
+  function readerSettingsControls() {
+    const settings = state.settings;
+    const themes = [
+      { value: "dark", label: "Gelap" },
+      { value: "light", label: "Terang" },
+      { value: "sepia", label: "Sepia" }
+    ];
+    const fonts = [
+      { value: "serif", label: "Serif (klasik)" },
+      { value: "sans", label: "Sans (modern)" },
+      { value: "mono", label: "Mono" }
+    ];
+
+    return `
+      <div class="option-row">
+        <div><strong>Tema</strong><small>Ubah suasana baca</small></div>
+        <div class="segmented">
+          ${themes.map((theme) => `<button class="${settings.theme === theme.value ? "active" : ""}" data-action="theme" data-theme="${theme.value}">${theme.label}</button>`).join("")}
+        </div>
+      </div>
+      <div class="option-row">
+        <div><strong>Jenis font</strong><small>Model huruf</small></div>
+        <select data-change="settings-font-family" style="max-width:150px;padding:8px;border-radius:10px;background:var(--panel-2);border:1px solid var(--border)">
+          ${fonts.map((font) => `<option value="${font.value}" ${settings.fontFamily === font.value ? "selected" : ""}>${font.label}</option>`).join("")}
+        </select>
+      </div>
+      <div class="option-row">
+        <div><strong>Ukuran huruf</strong><small>${settings.fontSize} px</small></div>
+        <div class="range-row">
+          <input type="range" min="14" max="30" step="1" value="${settings.fontSize}" data-change="settings-font-size" />
+          <output id="font-size-out">${settings.fontSize}</output>
+        </div>
+      </div>
+      <div class="option-row">
+        <div><strong>Jarak baris</strong><small>${settings.lineHeight.toFixed(2)}</small></div>
+        <div class="range-row">
+          <input type="range" min="1.3" max="2.4" step="0.05" value="${settings.lineHeight}" data-change="settings-line-height" />
+          <output id="line-height-out">${settings.lineHeight.toFixed(2)}</output>
+        </div>
+      </div>
+      <div class="option-row">
+        <div><strong>Lebar halaman</strong><small>${settings.width} px</small></div>
+        <div class="range-row">
+          <input type="range" min="520" max="1080" step="20" value="${settings.width}" data-change="settings-width" />
+          <output id="width-out">${settings.width}</output>
+        </div>
+      </div>
+      <div class="option-row">
+        <div><strong>Mode fokus</strong><small>Sembunyikan tombol saat membaca</small></div>
+        <label class="switch">
+          <input type="checkbox" data-change="settings-focus" ${settings.focusMode ? "checked" : ""} />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="notice" style="margin-top:18px">Tips: <strong>←</strong>/<strong>→</strong> chapter, <strong>B</strong> penanda, <strong>F</strong> fokus, <strong>M</strong> daftar isi, <strong>Ctrl+F</strong> cari.</div>`;
+  }
+
+  function renderReader(novelId, chapterId) {
+    const novel = novelById(novelId);
+    const chapter = chapterById(chapterId);
+    if (!novel || !chapter || chapter.novelId !== novelId) return renderNotFound("Chapter tidak ditemukan.");
+
+    const volumes = volumesOf(novelId);
+    const chapters = chaptersOfNovel(novelId);
+    const index = chapters.findIndex((item) => item.id === chapter.id);
+    const previous = chapters[index - 1];
+    const next = chapters[index + 1];
+    const volume = volumes.find((item) => item.id === chapter.volumeId);
+
+    const atParam = state.route.query.get("at");
+    const hasAtParam = state.route.query.has("at") && atParam !== null && atParam !== "";
+    const parsedAt = Number(atParam);
+
+    const blockParam = state.route.query.get("block");
+    const parsedBlock = Number(blockParam);
+
+    state.reader.chapterId = chapter.id;
+    state.reader.progress = chapter.progress || 0;
+    state.reader.restoreProgress = hasAtParam && Number.isFinite(parsedAt)
+      ? clamp(parsedAt, 0, 100)
+      : (chapter.progress || 0);
+    state.reader.focusBlock = state.route.query.has("block") && Number.isInteger(parsedBlock) && parsedBlock >= 0
+      ? parsedBlock
+      : null;
+    state.reader.restoring = false;
+
+    if (state.tts.chapterId && state.tts.chapterId !== chapter.id) stopTts();
+
+    if (state.search.chapterId !== chapter.id) {
+      state.search = { chapterId: chapter.id, open: false, query: "", hits: [], index: 0 };
+    }
+
+    return `
+      <div class="reader-progress-rail"><i id="reader-progress-fill"></i></div>
+      <header class="reader-topbar">
+        <a class="btn btn-icon btn-ghost" href="#/novel/${encodeURIComponent(novelId)}" aria-label="Kembali">${icon("back")}</a>
+        <div class="brand"><span class="brand-mark">📖</span><span>NovelKu</span></div>
+        <span class="reader-book-title">${esc(novel.title)}</span>
+        <span class="spacer"></span>
+        <button class="btn btn-icon btn-ghost" data-action="toggle-search" aria-label="Cari dalam chapter" title="Cari dalam chapter (Ctrl+F)">${icon("search")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="add-bookmark" aria-label="Tambah penanda" title="Tambah penanda (B)">${icon("bookmark")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="toggle-highlights" aria-label="Sorotan saya" title="Sorotan saya">${icon("highlighter")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="open-tts" aria-label="Bacakan chapter" title="Bacakan chapter">${icon("speaker")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="toggle-bookmarks" aria-label="Penanda saya" title="Penanda saya">${icon("book")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="toggle-history" aria-label="Riwayat baca" title="Riwayat baca">${icon("clock")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="toggle-toc" aria-label="Daftar isi" title="Daftar isi (M)">${icon("list")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="toggle-focus" aria-label="Mode fokus" title="Mode fokus (F)">${icon("focus")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="toggle-reader-settings" aria-label="Pengaturan baca" title="Pengaturan baca">${icon("sliders")}</button>
+      </header>
+
+      <div class="reader-search-bar ${state.search.open ? "open" : ""}" id="reader-search-bar">
+        ${icon("search", "icon")}
+        <input id="reader-search-input" type="search" data-input="reader-search" placeholder="Cari kata dalam chapter..." value="${esc(state.search.query)}" />
+        <span class="reader-search-count" id="reader-search-count">${state.search.query ? `${state.search.hits.length} hasil` : ""}</span>
+        <button class="btn btn-icon btn-sm btn-ghost" data-action="search-prev" aria-label="Hasil sebelumnya" title="Sebelumnya">${icon("up")}</button>
+        <button class="btn btn-icon btn-sm btn-ghost" data-action="search-next" aria-label="Hasil berikutnya" title="Berikutnya">${icon("down")}</button>
+        <button class="btn btn-icon btn-sm btn-ghost" data-action="close-search" aria-label="Tutup pencarian">${icon("close")}</button>
+      </div>
+
+      <main class="reader-page">
+        <article class="reader-article" id="reader-content">
+          <div class="reader-kicker">${esc(volume?.title || "Volume")} · Chapter ${chapter.number}</div>
+          <h1>${esc(chapter.title)}</h1>
+          ${formatContent(chapter)}
+        </article>
+
+        <div class="reader-footer">
+          <div class="chapter-nav">
+            ${
+              previous
+                ? `<a class="btn" href="#/read/${encodeURIComponent(novelId)}/${encodeURIComponent(previous.id)}">${icon("left")} Sebelumnya</a>`
+                : `<button class="btn" disabled>${icon("left")} Sebelumnya</button>`
+            }
+            ${
+              next
+                ? `<a class="btn btn-primary" href="#/read/${encodeURIComponent(novelId)}/${encodeURIComponent(next.id)}">Berikutnya ${icon("right")}</a>`
+                : `<button class="btn btn-primary" disabled>Berikutnya ${icon("right")}</button>`
+            }
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-sm" data-action="add-highlight">${icon("highlighter")} Sorot paragraf</button>
+            <button class="btn btn-sm" data-action="open-tts">${icon("speaker")} Dengarkan</button>
+            <button class="btn btn-sm" data-action="add-bookmark" aria-label="Tambah penanda">${icon("bookmark")} Penanda</button>
+            <button class="btn btn-sm" data-action="mark-read" data-id="${esc(chapter.id)}">${icon("check")} Tandai selesai</button>
+            <button class="btn btn-sm btn-ghost" data-action="toggle-focus">${icon("focus")} Mode fokus</button>
+            <button class="btn btn-sm btn-ghost" data-action="reset-progress" data-id="${esc(chapter.id)}">Reset progres</button>
+          </div>
+          <div class="reader-hint">${Math.round(chapter.progress || 0)}% chapter ini · ${formatNumber(wordCount(chapter.content))} kata · B penanda · F fokus · Ctrl+F cari</div>
+        </div>
+      </main>
+
+      ${readerDrawer(novel, volumes, chapter.id)}
+      <button class="focus-exit" data-action="toggle-focus" title="Keluar mode fokus (F)">${icon("close")} <span>Keluar fokus</span></button>`;
+  }
+
+  /* ==========================================================
+     Upload: draft, parsing file, dan render form
+     ========================================================== */
+
+  function makeDraftChapter(number, title = "") {
+    return {
+      id: uid("draft"),
+      number,
+      title: title || `Chapter ${number}`,
+      file: null
+    };
+  }
+
+  function makeDraftVolume(number, title = "", chapterCount = 3) {
+    const safeCount = clamp(Number(chapterCount) || 0, 0, 200);
+    return {
+      id: uid("draftvol"),
+      number,
+      title: title || `Volume ${number}`,
+      chapters: Array.from({ length: safeCount }, (_, index) => makeDraftChapter(index + 1))
+    };
+  }
+
+  function initUploadDraft(key, novelParam, volumeParam) {
+    const mode = state.route.query.get("mode") === "manual" || novelParam ? "manual" : "folder";
+    const novel = novelParam ? novelById(novelParam) : null;
+    const volume = volumeParam ? state.volumes.find((item) => item.id === volumeParam) : null;
+
+    state.upload = {
+      boundKey: key,
+      mode,
+      novelId: novelParam || null,
+      targetVolumeId: volume?.id || null,
+      novel: novel
+        ? { title: novel.title, author: novel.author, description: novel.description, cover: novel.cover }
+        : { title: "", author: "", description: "", cover: "" },
+      volumes: [makeDraftVolume(volume?.number || 1, volume?.title || "", 3)],
+      folderFiles: [],
+      folderParsed: []
+    };
+  }
+
+  function ensureUploadDraft() {
+    const novelParam = state.route.query.get("novel") || "";
+    const volumeParam = state.route.query.get("volume") || "";
+    const key = `${novelParam}|${volumeParam}|${state.route.query.get("mode") || ""}`;
+
+    if (state.upload.boundKey !== key) initUploadDraft(key, novelParam, volumeParam);
+  }
+
+  function isSupportedFile(file) {
+    const extension = (file.name.split(".").pop() || "").toLowerCase();
+    return SUPPORTED_EXT.includes(extension);
+  }
+
+  function parseVolumeTitle(folderText, number) {
+    const match = folderText.match(/(?:volume|vol|v)[.\s_-]*\d+[.\s_-]*(?:[-–—]\s*)?(.+)/i);
+    if (match && match[1]) {
+      const cleaned = match[1].replace(/^[-–—.\s_]+|[-–—.\s_]+$/g, "").trim();
+      if (cleaned) return cleaned;
+    }
+    return `Volume ${number}`;
+  }
+
+  function parseChapterFile(file) {
+    const relativePath = file.webkitRelativePath || file.name;
+    const parts = relativePath.split("/");
+    const folderText = parts.slice(0, -1).join(" ");
+
+    const volumeMatch =
+      folderText.match(/(?:volume|vol|v)[.\s_-]*(\d+)/i) ||
+      folderText.match(/\b(\d{1,3})\b/);
+    const volumeNumber = volumeMatch ? parseInt(volumeMatch[1], 10) : 1;
+    const volumeTitle = parseVolumeTitle(folderText, volumeNumber);
+
+    const baseName = file.name.replace(/\.[^.]+$/, "");
+    const chapterMatch =
+      baseName.match(/(?:chapter|ch|bab)[.\s_-]*(\d+)/i) ||
+      baseName.match(/\b(\d{1,3})\b/);
+    const chapterNumber = chapterMatch ? parseInt(chapterMatch[1], 10) : 0;
+
+    const keywordPattern = /(?:chapter|ch|bab)[.\s_-]*\d+/i;
+    let title = baseName
+      .replace(keywordPattern, "")
+      .replace(/^\d+[.\s_\-]+/, "")
+      .replace(/^[.\s_\-]+|[.\s_\-]+$/g, "")
+      .trim();
+
+    if (!title) title = `Chapter ${chapterNumber || 1}`;
+
+    return { volumeNumber, volumeTitle, chapterNumber, title, file };
+  }
+
+  function parseFolderFiles(fileList) {
+    const supported = Array.from(fileList || []).filter(isSupportedFile);
+    const parsed = supported.map(parseChapterFile);
+    const skipped = Array.from(fileList || []).length - supported.length;
+
+    const groups = new Map();
+    parsed.forEach((item) => {
+      if (!groups.has(item.volumeNumber)) groups.set(item.volumeNumber, []);
+      groups.get(item.volumeNumber).push(item);
+    });
+
+    groups.forEach((items) => {
+      items.sort((a, b) => (a.chapterNumber || 999) - (b.chapterNumber || 999) || a.file.name.localeCompare(b.file.name));
+
+      const used = new Set(items.map((item) => item.chapterNumber).filter(Boolean));
+      items.forEach((item, index) => {
+        if (!item.chapterNumber || used.has(item.chapterNumber)) {
+          let number = index + 1;
+          while (used.has(number)) number += 1;
+          item.chapterNumber = number;
+          used.add(number);
+        }
+      });
+    });
+
+    state.upload.folderFiles = supported;
+    state.upload.folderParsed = parsed.sort(
+      (a, b) => a.volumeNumber - b.volumeNumber || a.chapterNumber - b.chapterNumber
+    );
+
+    if (skipped > 0) {
+      toast(`${skipped} file dilewati (format tidak didukung).`, "error");
+    }
+  }
+
+  function groupedFolderUpload() {
+    const groups = new Map();
+
+    state.upload.folderParsed.forEach((item) => {
+      if (!groups.has(item.volumeNumber)) {
+        groups.set(item.volumeNumber, { number: item.volumeNumber, title: item.volumeTitle, chapters: [] });
+      }
+      groups.get(item.volumeNumber).chapters.push(item);
+    });
+
+    return Array.from(groups.values()).sort((a, b) => a.number - b.number);
+  }
+
+  function folderPreviewHtml() {
+    const groups = groupedFolderUpload();
+    if (!groups.length) {
+      return `<div class="notice">Belum ada file terdeteksi. Pilih folder berisi file chapter terlebih dahulu.</div>`;
+    }
+
+    return `
+      <div class="notice success">${state.upload.folderParsed.length} chapter terdeteksi dari ${groups.length} volume.</div>
+      ${groups.map((group) => `
+        <div class="file-preview-group">
+          <strong>${esc(group.title)} (${group.chapters.length} chapter)</strong>
+          ${group.chapters.map((chapter) => `
+            <div class="file-preview-row">
+              <span>${String(chapter.chapterNumber).padStart(2, "0")}</span>
+              <span>${esc(chapter.title)}</span>
+              <span style="margin-left:auto">${formatSize(chapter.file.size)}</span>
+            </div>`).join("")}
+        </div>`).join("")}`;
+  }
+
+  function novelFieldsHtml() {
+    const novel = state.upload.novel;
+    return `
+      <div class="grid-2">
+        <div class="field">
+          <label for="novel-title">Judul novel *</label>
+          <input id="novel-title" data-input="novel-title" value="${esc(novel.title)}" placeholder="Contoh: Hujan di Langit Kertas" required />
+        </div>
+        <div class="field">
+          <label for="novel-author">Penulis</label>
+          <input id="novel-author" data-input="novel-author" value="${esc(novel.author)}" placeholder="Nama kamu" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="novel-description">Sinopsis</label>
+        <textarea id="novel-description" data-input="novel-description" placeholder="Ceritakan sedikit tentang novel ini...">${esc(novel.description)}</textarea>
+      </div>
+      <div class="field">
+        <label for="novel-cover">Cover (opsional, JPG/PNG)</label>
+        <input id="novel-cover" type="file" accept="image/*" data-change="novel-cover" />
+        <div class="field-hint">Gambar akan diperkecil otomatis agar hemat penyimpanan.</div>
+      </div>
+      <div class="cover-preview" id="cover-preview">
+        ${novel.cover ? `<img src="${esc(novel.cover)}" alt="Preview cover" />` : '<div style="font-size:28px">🖼️</div>'}
+        <div>${novel.cover ? "Cover siap dipakai.<br/>Pilih gambar lain untuk mengganti." : "Belum ada cover.<br/>Novel tetap tampil dengan sampul otomatis."}</div>
+      </div>`;
+  }
+
+  function novelTargetNotice() {
+    const novel = novelById(state.upload.novelId);
+    if (!novel) return "";
+    return `
+      <div class="notice success" style="margin-bottom:18px">
+        Menambahkan chapter ke <strong>${esc(novel.title)}</strong>. Data novel yang sudah ada tidak akan ditimpa.
+      </div>`;
+  }
+
+  function renderVolumeEditor(volume, volumeIndex) {
+    return `
+      <div class="volume-editor">
+        <div class="volume-editor-head">
+          <div class="field">
+            <label>Volume ${volume.number}</label>
+            <input data-input="vol-title" data-vi="${volumeIndex}" value="${esc(volume.title)}" placeholder="Volume ${volume.number}" />
+          </div>
+          <div class="field compact">
+            <label>Jumlah chapter</label>
+            <input type="number" min="0" max="200" data-input="vol-chapter-count" data-vi="${volumeIndex}" value="${volume.chapters.length}" />
+          </div>
+          <button type="button" class="btn btn-sm" data-action="generate-chapters" data-vi="${volumeIndex}">Atur</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-action="remove-volume" data-vi="${volumeIndex}">Hapus</button>
+        </div>
+
+        ${volume.chapters.map((chapter, chapterIndex) => {
+          const labelId = `file-${chapter.id}`;
+          return `
+            <div class="chapter-editor-row">
+              <span class="num">${String(chapter.number).padStart(2, "0")}</span>
+              <div class="field">
+                <label>Judul chapter</label>
+                <input data-input="chap-title" data-vi="${volumeIndex}" data-ci="${chapterIndex}" value="${esc(chapter.title)}" />
+              </div>
+              <div class="field">
+                <label>File chapter</label>
+                <label class="file-label ${chapter.file ? "has-file" : ""}" for="${labelId}" id="label-${chapter.id}">
+                  ${icon("upload")} <span>${chapter.file ? esc(chapter.file.name) : "Pilih file .txt / .md / .pdf"}</span>
+                </label>
+                <input id="${labelId}" class="chapter-file-input" type="file" accept=".txt,.md,.markdown,.text,.html,.htm,.pdf" data-change="chapter-file" data-vi="${volumeIndex}" data-ci="${chapterIndex}" />
+              </div>
+              <div class="mini-actions">
+                <button type="button" class="btn btn-icon btn-sm btn-ghost" data-action="remove-chapter" data-vi="${volumeIndex}" data-ci="${chapterIndex}" title="Hapus baris">${icon("close")}</button>
+              </div>
+            </div>`;
+        }).join("")}
+
+        <button type="button" class="btn btn-sm" data-action="add-chapter" data-vi="${volumeIndex}" style="margin-top:12px">${icon("plus")} Tambah chapter</button>
+      </div>`;
+  }
+
+  function renderUpload() {
+    ensureUploadDraft();
+    const draft = state.upload;
+    const targetNovel = novelById(draft.novelId);
+    const totalFiles = draft.mode === "folder"
+      ? draft.folderParsed.length
+      : draft.volumes.reduce((sum, volume) => sum + volume.chapters.filter((chapter) => chapter.file).length, 0);
+
+    return `
+      ${header("upload")}
+      <main class="app-shell">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">${targetNovel ? "Tambah ke novel" : "Novel baru"}</div>
+            <h1 class="page-title">Upload novel</h1>
+            <p class="page-subtitle">Satu file untuk satu chapter. Jumlah volume dan jumlah chapter per volume bisa kamu atur sendiri.</p>
+          </div>
+          <a class="btn btn-ghost" href="#/library">${icon("back")} Kembali</a>
+        </div>
+
+        <div class="mode-tabs" role="tablist">
+          <button class="${draft.mode === "folder" ? "active" : ""}" data-action="switch-upload-mode" data-mode="folder">${icon("folder")} Upload dari folder</button>
+          <button class="${draft.mode === "manual" ? "active" : ""}" data-action="switch-upload-mode" data-mode="manual">${icon("edit")} Manual per chapter</button>
+        </div>
+
+        <div class="upload-layout">
+          <div>
+            ${
+              draft.mode === "folder"
+                ? `<form data-form="upload-folder">
+                    <section class="card">
+                      <h2>1. Informasi novel</h2>
+                      <p class="card-desc">Judul novel, penulis, dan cover.</p>
+                      ${novelTargetNotice()}
+                      ${draft.novelId ? "" : novelFieldsHtml()}
+                    </section>
+
+                    <section class="card">
+                      <h2>2. Pilih folder chapter</h2>
+                      <p class="card-desc">Pilih satu folder yang berisi subfolder volume dan file chapter di dalamnya.</p>
+                      <label class="dropzone">
+                        <input type="file" webkitdirectory directory multiple data-change="folder-files" />
+                        <span class="dropzone-icon">📂</span>
+                        <strong>Klik untuk memilih folder</strong>
+                        <small>Nomor volume & chapter akan dibaca dari nama folder/file</small>
+                      </label>
+                      <div class="notice" style="margin-top:14px">
+                        Contoh: <code>Volume 1/Chapter 01 - Awal.txt</code>, <code>Volume 2/Chapter 02 - Hujan.txt</code>
+                      </div>
+                      <div id="folder-preview" class="file-preview">${folderPreviewHtml()}</div>
+                    </section>
+
+                    <section class="card">
+                      <button type="submit" class="btn btn-primary" ${totalFiles ? "" : "disabled"}>
+                        ${icon("upload")} Proses &amp; Simpan <span class="submit-count">(${totalFiles} chapter)</span>
+                      </button>
+                    </section>
+                  </form>`
+                : `<form data-form="upload-manual">
+                    <section class="card">
+                      <h2>${draft.novelId ? "Menambah chapter" : "1. Informasi novel"}</h2>
+                      <p class="card-desc">${draft.novelId ? "Volume baru akan ditambahkan ke novel ini." : "Isi detail dasar novelmu."}</p>
+                      ${novelTargetNotice()}
+                      ${draft.novelId ? "" : novelFieldsHtml()}
+                    </section>
+
+                    <section class="card">
+                      <h2>${draft.novelId ? "Volume & chapter baru" : "2. Volume & chapter"}</h2>
+                      <p class="card-desc">Tentukan jumlah volume, lalu jumlah chapter per volume. Kamu juga bisa menambah/menghapus baris manual.</p>
+                      <div class="grid-2">
+                        <div class="field">
+                          <label for="volume-count">Jumlah volume</label>
+                          <input id="volume-count" type="number" min="1" max="100" value="${clamp(draft.volumes.length || 1, 1, 100)}" />
+                        </div>
+                        <div class="field">
+                          <label for="chapter-count">Chapter per volume (default)</label>
+                          <input id="chapter-count" type="number" min="0" max="200" value="${draft.volumes[0]?.chapters.length || 3}" />
+                        </div>
+                      </div>
+                      <button type="button" class="btn" data-action="make-volumes">${icon("plus")} Buat kerangka volume</button>
+
+                      <div style="margin-top:20px">
+                        ${draft.volumes.map(renderVolumeEditor).join("") || '<div class="notice">Belum ada volume. Klik "Buat kerangka volume".</div>'}
+                      </div>
+
+                      <button type="button" class="btn btn-sm" data-action="add-volume" style="margin-top:8px">${icon("plus")} Tambah volume manual</button>
+                    </section>
+
+                    <section class="card">
+                      <button type="submit" class="btn btn-primary" ${totalFiles ? "" : "disabled"}>
+                        ${icon("upload")} Simpan semua <span class="submit-count">(${totalFiles} chapter)</span>
+                      </button>
+                      <p class="field-hint" style="margin-top:8px">Baris tanpa file akan diabaikan.</p>
+                    </section>
+                  </form>`
+            }
+          </div>
+
+          <aside class="card side-card">
+            <h2>Panduan cepat</h2>
+            <ul class="side-list">
+              <li>Format didukung: <code>.txt .md .html .pdf</code></li>
+              <li>Satu file = satu chapter.</li>
+              <li>Teks setelah nomor jadi judul chapter.</li>
+              <li>PDF dibaca per halaman jadi teks.</li>
+              <li>Progres baca tersimpan otomatis.</li>
+            </ul>
+            <div class="notice" style="margin-top:16px">
+              File EPUB belum didukung. PDF teks didukung; PDF hasil scan gambar mungkin tidak menghasilkan teks. Untuk hasil terbaik, pakai <code>.txt</code>.
+            </div>
+          </aside>
+        </div>
+      </main>`;
+  }
+
+  let pdfJsPromise = null;
+
+  function ensurePdfJs() {
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.js", document.baseURI).href;
+      return Promise.resolve(window.pdfjsLib);
+    }
+
+    if (pdfJsPromise) return pdfJsPromise;
+
+    pdfJsPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = new URL("./vendor/pdf.min.js", document.baseURI).href;
+      script.onload = () => {
+        if (!window.pdfjsLib) {
+          reject(new Error("Pembaca PDF gagal dimuat."));
+          return;
+        }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.js", document.baseURI).href;
+        resolve(window.pdfjsLib);
+      };
+      script.onerror = () => reject(new Error("File pembaca PDF tidak ditemukan. Pastikan folder vendor ikut di-upload."));
+      document.head.appendChild(script);
+    });
+
+    return pdfJsPromise;
+  }
+
+  async function readPdfAsText(file) {
+    const pdfjs = await ensurePdfJs();
+    const data = await file.arrayBuffer();
+    const pdf = await pdfjs.getDocument({ data, useSystemFonts: true }).promise;
+    const pages = [];
+
+    try {
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+        const page = await pdf.getPage(pageNumber);
+        const content = await page.getTextContent();
+        const lines = [];
+        let currentLine = "";
+
+        (content.items || []).forEach((item) => {
+          currentLine += item.str || "";
+          if (item.hasEOL) {
+            lines.push(currentLine);
+            currentLine = "";
+          }
+        });
+
+        if (currentLine) lines.push(currentLine);
+
+        const pageText = lines
+          .join("\n")
+          .replace(/[ \t]{2,}/g, " ")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+
+        if (pageText) pages.push(pageText);
+      }
+    } finally {
+      await pdf.destroy();
+    }
+
+    const text = pages.join("\n\n").trim();
+    if (!text) {
+      throw new Error("PDF ini tidak mengandung teks yang bisa dibaca (kemungkinan hasil scan gambar).");
+    }
+
+    return text;
+  }
+
+  async function readFileAsText(file) {
+    const extension = (file.name.split(".").pop() || "").toLowerCase();
+
+    if (extension === "pdf") return readPdfAsText(file);
+
+    const raw = await file.text();
+
+    if (["html", "htm"].includes(extension)) {
+      const documentFragment = new DOMParser().parseFromString(raw, "text/html");
+      documentFragment.querySelectorAll("script, style, noscript").forEach((node) => node.remove());
+      return (documentFragment.body.innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+    }
+
+    return raw.replace(/\r\n/g, "\n").trim();
+  }
+
+  function readImageAsDataURL(file, maxSize = 700) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+
+      reader.onload = () => {
+        const image = new Image();
+
+        image.onload = () => {
+          const ratio = Math.min(1, maxSize / Math.max(image.width, image.height) || 1);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(image.width * ratio));
+          canvas.height = Math.max(1, Math.round(image.height * ratio));
+
+          const context = canvas.getContext("2d");
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+          resolve(canvas.toDataURL("image/jpeg", 0.82));
+        };
+
+        image.onerror = () => resolve(reader.result);
+        image.src = reader.result;
+      };
+
+      reader.onerror = () => reject(reader.error || new Error("Gagal membaca gambar."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function manualUploadGroups() {
+    return state.upload.volumes
+      .map((volume, volumeIndex) => ({
+        number: volume.number || volumeIndex + 1,
+        title: volume.title || `Volume ${volume.number || volumeIndex + 1}`,
+        chapters: volume.chapters
+          .filter((chapter) => chapter.file)
+          .map((chapter, chapterIndex) => ({
+            number: chapter.number || chapterIndex + 1,
+            title: chapter.title || `Chapter ${chapter.number || chapterIndex + 1}`,
+            file: chapter.file
+          }))
+      }))
+      .filter((group) => group.chapters.length);
+  }
+
+  async function saveUpload(mode) {
+    const draft = state.upload;
+
+    try {
+      let novel;
+
+      if (draft.novelId) {
+        novel = novelById(draft.novelId);
+        if (!novel) throw new Error("Novel tujuan tidak ditemukan.");
+      } else {
+        const title = draft.novel.title.trim();
+        if (!title) throw new Error("Judul novel wajib diisi.");
+
+        novel = {
+          id: uid("novel"),
+          title,
+          author: draft.novel.author.trim(),
+          description: draft.novel.description.trim(),
+          cover: draft.novel.cover || "",
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          isSample: false
+        };
+      }
+
+      const groups = mode === "folder" ? groupedFolderUpload() : manualUploadGroups();
+      if (!groups.length) throw new Error("Minimal satu chapter dengan file harus dipilih.");
+
+      let existingVolumes = [];
+      let existingChapters = [];
+
+      if (draft.novelId) {
+        existingVolumes = volumesOf(draft.novelId);
+        existingChapters = chaptersOfNovel(draft.novelId);
+      }
+
+      const targetVolume = existingVolumes.find((volume) => volume.id === draft.targetVolumeId) || null;
+      const now = Date.now();
+      const volumeEntities = [];
+      const chapterEntities = [];
+      let nextVolumeNumber = targetVolume
+        ? targetVolume.number
+        : existingVolumes.reduce((max, volume) => Math.max(max, volume.number), 0);
+
+      for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
+        const group = groups[groupIndex];
+        let volumeId;
+        let firstChapterNumber = 1;
+
+        if (targetVolume && groupIndex === 0) {
+          volumeId = targetVolume.id;
+          firstChapterNumber = existingChapters
+            .filter((chapter) => chapter.volumeId === volumeId)
+            .reduce((max, chapter) => Math.max(max, chapter.number), 0) + 1;
+        } else {
+          nextVolumeNumber += 1;
+          volumeId = uid("vol");
+          volumeEntities.push({
+            id: volumeId,
+            novelId: novel.id,
+            number: nextVolumeNumber,
+            title: group.title || `Volume ${nextVolumeNumber}`,
+            createdAt: now
+          });
+        }
+
+        for (let chapterIndex = 0; chapterIndex < group.chapters.length; chapterIndex += 1) {
+          const chapterData = group.chapters[chapterIndex];
+          const content = await readFileAsText(chapterData.file);
+
+          chapterEntities.push({
+            id: uid("chap"),
+            novelId: novel.id,
+            volumeId,
+            number: firstChapterNumber + chapterIndex,
+            title: chapterData.title || `Chapter ${firstChapterNumber + chapterIndex}`,
+            content,
+            fileName: chapterData.file.name,
+            size: chapterData.file.size,
+            progress: 0,
+            lastReadAt: null,
+            createdAt: now,
+            updatedAt: now
+          });
+        }
+      }
+
+      novel.updatedAt = Date.now();
+
+      await putOne("novels", novel);
+      await putMany("volumes", volumeEntities);
+      await putMany("chapters", chapterEntities);
+
+      await loadAll();
+      state.upload.boundKey = null;
+      await go(`novel/${novel.id}`);
+      toast(`${chapterEntities.length} chapter berhasil disimpan.`, "success");
+    } catch (error) {
+      toast(error?.message || "Gagal menyimpan. Coba lagi.", "error");
+    }
+  }
+
+  /* ==========================================================
+     Pengaturan, cadangan, impor
+     ========================================================== */
+
+  function renderSettingsPage() {
+    const settings = state.settings;
+    const themes = [
+      { value: "dark", label: "Gelap" },
+      { value: "light", label: "Terang" },
+      { value: "sepia", label: "Sepia" }
+    ];
+
+    return `
+      ${header("settings")}
+      <main class="app-shell">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">Preferensi & data</div>
+            <h1 class="page-title">Pengaturan</h1>
+            <p class="page-subtitle">Atur tampilan baca dan jaga agar ceritamu tetap aman.</p>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <section class="card">
+            <h2>Tampilan</h2>
+            <p class="card-desc">Berlaku untuk seluruh aplikasi dan halaman baca.</p>
+            <div class="option-row">
+              <div><strong>Tema</strong><small>Pilih suasana favoritmu</small></div>
+              <div class="segmented">
+                ${themes.map((theme) => `<button class="${settings.theme === theme.value ? "active" : ""}" data-action="theme" data-theme="${theme.value}">${theme.label}</button>`).join("")}
+              </div>
+            </div>
+            ${readerSettingsControls()}
+          </section>
+
+          <section class="card">
+            <h2>Cadangan data</h2>
+            <p class="card-desc">Semua novel disimpan di browser perangkat ini. Unduh cadangan secara berkala.</p>
+            <div class="notice">
+              <strong>${state.novels.length}</strong> novel · <strong>${state.volumes.length}</strong> volume ·
+              <strong>${state.chapters.length}</strong> chapter, <strong>${state.bookmarks.length}</strong> penanda, dan <strong>${state.highlights.length}</strong> sorotan tersimpan di perangkat ini.
+            </div>
+            <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:16px">
+              <button class="btn btn-primary" data-action="export">${icon("download")} Unduh cadangan</button>
+              <button class="btn" data-action="import">${icon("upload")} Impor cadangan</button>
+              <input id="import-input" type="file" accept=".json,application/json" hidden data-change="import-file" />
+            </div>
+            <div class="field-hint" style="margin-top:12px">File cadangan berisi teks chapter, judul, cover, dan progres baca.</div>
+          </section>
+
+          <section class="card">
+            <h2>Web App</h2>
+            <p class="card-desc">Pasang NovelKu seperti aplikasi agar lebih mudah dibuka dan tetap bisa dipakai offline.</p>
+            ${
+              state.installed
+                ? '<div class="notice success">NovelKu sudah terpasang di perangkat ini.</div>'
+                : state.installPrompt
+                  ? '<button class="btn btn-primary" data-action="install-app">' + icon("download") + ' Pasang aplikasi</button>'
+                  : '<div class="notice">Buka lewat HTTPS lalu gunakan menu browser “Install app” / “Add to Home screen”. Di localhost, tombol pasang akan muncul otomatis.</div>'
+            }
+          </section>
+
+          <section class="card">
+            <h2>Data contoh</h2>
+            <p class="card-desc">Novel contoh bisa dipakai untuk mencoba fitur, lalu dihapus kapan saja.</p>
+            <button class="btn" data-action="seed-demo">${icon("book")} Muat ulang novel contoh</button>
+            <div class="field-hint" style="margin-top:10px">Tindakan ini menimpa seluruh novel yang sedang tersimpan.</div>
+          </section>
+
+          <section class="card">
+            <h2>Zona berbahaya</h2>
+            <p class="card-desc">Hapus seluruh novel, volume, chapter, dan progres dari perangkat ini.</p>
+            <button class="btn btn-danger" data-action="clear-all">${icon("trash")} Hapus semua data</button>
+          </section>
+        </div>
+      </main>`;
+  }
+
+  function exportBackup() {
+    const payload = {
+      app: "NovelKu",
+      version: 3,
+      exportedAt: new Date().toISOString(),
+      novels: state.novels,
+      volumes: state.volumes,
+      chapters: state.chapters,
+      bookmarks: state.bookmarks,
+      highlights: state.highlights,
+      readingDays: state.readingDays,
+      settings: state.settings
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `novelku-cadangan-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("Cadangan berhasil diunduh.", "success");
+  }
+
+  function openImportModal(payload) {
+    state.pendingImport = payload;
+    const countNovels = Array.isArray(payload.novels) ? payload.novels.length : 0;
+    const countChapters = Array.isArray(payload.chapters) ? payload.chapters.length : 0;
+    const countBookmarks = Array.isArray(payload.bookmarks) ? payload.bookmarks.length : 0;
+    const countHighlights = Array.isArray(payload.highlights) ? payload.highlights.length : 0;
+
+    openModal(`
+      <h3>Impor cadangan</h3>
+      <p>File ini berisi <strong>${countNovels} novel</strong>, <strong>${countChapters} chapter</strong>, <strong>${countBookmarks} penanda</strong>, dan <strong>${countHighlights} sorotan</strong>. Pilih cara impornya.</p>
+      <div class="notice">
+        <strong>Gabungkan</strong> menambah data baru tanpa menghapus yang sudah ada.
+        <strong>Timpa semua</strong> mengganti seluruh data saat ini.
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" data-action="close-modal">Batal</button>
+        <button class="btn" data-action="confirm-import" data-mode="merge">Gabungkan</button>
+        <button class="btn btn-danger" data-action="confirm-import" data-mode="replace">Timpa semua</button>
+      </div>`);
+  }
+
+  async function applyImport(mode) {
+    const payload = state.pendingImport;
+    if (!payload || !Array.isArray(payload.novels) || !Array.isArray(payload.volumes) || !Array.isArray(payload.chapters)) {
+      toast("Format cadangan tidak valid.", "error");
+      return;
+    }
+
+    try {
+      if (mode === "replace") {
+        await Promise.all(["novels", "volumes", "chapters", "bookmarks", "highlights", "readingDays"].map(clearStore));
+      }
+
+      const idMaps = { novels: {}, volumes: {}, chapters: {}, bookmarks: {}, highlights: {} };
+      const hasId = (store, id) =>
+        (mode === "replace" ? [] : state[store]).some((item) => item.id === id) ||
+        Object.values(idMaps[store]).includes(id);
+
+      const mapId = (store, oldId, prefix) => {
+        if (idMaps[store][oldId]) return idMaps[store][oldId];
+        const newId = hasId(store, oldId) ? uid(prefix) : oldId;
+        idMaps[store][oldId] = newId;
+        return newId;
+      };
+
+      const novels = payload.novels.map((novel) => {
+        const copy = { ...novel, id: mapId("novels", novel.id, "novel") };
+        delete copy.isSample;
+        return copy;
+      });
+
+      const volumes = payload.volumes.map((volume) => ({
+        ...volume,
+        id: mapId("volumes", volume.id, "vol"),
+        novelId: idMaps.novels[volume.novelId] || volume.novelId
+      }));
+
+      const chapters = payload.chapters.map((chapter) => ({
+        ...chapter,
+        id: mapId("chapters", chapter.id, "chap"),
+        novelId: idMaps.novels[chapter.novelId] || chapter.novelId,
+        volumeId: idMaps.volumes[chapter.volumeId] || chapter.volumeId
+      }));
+
+      const bookmarks = (Array.isArray(payload.bookmarks) ? payload.bookmarks : []).map((bookmark) => ({
+        ...bookmark,
+        id: mapId("bookmarks", bookmark.id, "bm"),
+        novelId: idMaps.novels[bookmark.novelId] || bookmark.novelId,
+        volumeId: idMaps.volumes[bookmark.volumeId] || bookmark.volumeId,
+        chapterId: idMaps.chapters[bookmark.chapterId] || bookmark.chapterId
+      }));
+
+      const highlights = (Array.isArray(payload.highlights) ? payload.highlights : []).map((highlight) => ({
+        ...highlight,
+        id: mapId("highlights", highlight.id, "hl"),
+        novelId: idMaps.novels[highlight.novelId] || highlight.novelId,
+        volumeId: idMaps.volumes[highlight.volumeId] || highlight.volumeId,
+        chapterId: idMaps.chapters[highlight.chapterId] || highlight.chapterId
+      }));
+
+      const dayMap = new Map((mode === "replace" ? [] : state.readingDays).map((day) => [day.date, { ...day }]));
+      (Array.isArray(payload.readingDays) ? payload.readingDays : []).forEach((day) => {
+        if (!day?.date) return;
+        const previous = dayMap.get(day.date);
+        dayMap.set(day.date, previous
+          ? { ...previous, seconds: (previous.seconds || 0) + (day.seconds || 0), chapters: (previous.chapters || 0) + (day.chapters || 0) }
+          : { ...day });
+      });
+      const readingDays = [...dayMap.values()];
+
+      await putMany("novels", novels);
+      await putMany("volumes", volumes);
+      await putMany("chapters", chapters);
+      await putMany("bookmarks", bookmarks);
+      await putMany("highlights", highlights);
+      await putMany("readingDays", readingDays);
+
+      if (payload.settings && typeof payload.settings === "object") {
+        await saveSettings({ ...DEFAULT_SETTINGS, ...payload.settings });
+      }
+
+      await putOne("meta", { key: "seeded", value: true });
+      state.pendingImport = null;
+      closeModal();
+      await loadAll();
+      go("library");
+      toast(`${novels.length} novel berhasil diimpor.`, "success");
+    } catch (error) {
+      toast(error?.message || "Gagal mengimpor cadangan.", "error");
+    }
+  }
+
+  async function clearAllData() {
+    await Promise.all(["novels", "volumes", "chapters", "bookmarks", "highlights", "readingDays"].map(clearStore));
+    await putOne("meta", { key: "seeded", value: true });
+    await saveSettings({ ...DEFAULT_SETTINGS });
+    state.upload.boundKey = null;
+    closeModal();
+    await loadAll();
+    go("library");
+    toast("Semua data berhasil dihapus.", "success");
+  }
+
+  /* ==========================================================
+     Modal & toast
+     ========================================================== */
+
+  function openModal(content) {
+    $("#modal-root").innerHTML = `
+      <div class="modal-overlay">
+        <div class="modal" role="dialog" aria-modal="true">
+          ${content}
+        </div>
+      </div>`;
+    const firstInput = $(".modal input, .modal textarea", $("#modal-root"));
+    if (firstInput) setTimeout(() => firstInput.focus(), 50);
+  }
+
+  function closeModal() {
+    $("#modal-root").innerHTML = "";
+  }
+
+  function confirmModal({ title, message, confirmLabel = "Hapus", action, id }) {
+    openModal(`
+      <h3>${esc(title)}</h3>
+      <p>${esc(message)}</p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" data-action="close-modal">Batal</button>
+        <button class="btn btn-danger" data-action="${esc(action)}" data-id="${esc(id)}">${esc(confirmLabel)}</button>
+      </div>`);
+  }
+
+  function editNovelModal(novel) {
+    openModal(`
+      <h3>Edit novel</h3>
+      <p>Perbarui informasi dasar novel. Isi chapter tidak berubah.</p>
+      <form data-form="edit-novel" data-id="${esc(novel.id)}">
+        <div class="field">
+          <label>Judul novel *</label>
+          <input name="title" value="${esc(novel.title)}" required />
+        </div>
+        <div class="field">
+          <label>Penulis</label>
+          <input name="author" value="${esc(novel.author || "")}" />
+        </div>
+        <div class="field">
+          <label>Sinopsis</label>
+          <textarea name="description">${esc(novel.description || "")}</textarea>
+        </div>
+        <div class="field">
+          <label>Cover baru (opsional)</label>
+          <input name="cover" type="file" accept="image/*" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-action="close-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">${icon("check")} Simpan</button>
+        </div>
+      </form>`);
+  }
+
+  async function saveEditedNovel(form) {
+    const novel = novelById(form.dataset.id);
+    if (!novel) return;
+
+    const title = form.elements.title.value.trim();
+    if (!title) {
+      toast("Judul novel wajib diisi.", "error");
+      return;
+    }
+
+    novel.title = title;
+    novel.author = form.elements.author.value.trim();
+    novel.description = form.elements.description.value.trim();
+    novel.updatedAt = Date.now();
+
+    const coverFile = form.elements.cover.files[0];
+    if (coverFile) novel.cover = await readImageAsDataURL(coverFile);
+
+    await putOne("novels", novel);
+    closeModal();
+    await loadAll();
+    render();
+    toast("Novel berhasil diperbarui.", "success");
+  }
+
+  function openBookmarkModal() {
+    const chapter = chapterById(state.reader.chapterId);
+    if (!chapter) return;
+
+    const percent = Math.round(clamp(state.reader.progress, 0, 100));
+    const existing = bookmarksOfChapter(chapter.id).length;
+
+    openModal(`
+      <h3>Simpan penanda</h3>
+      <p>
+        Posisi saat ini: <strong>${esc(chapter.title)}</strong> pada <strong>${percent}%</strong>.
+        ${existing ? `Chapter ini sudah punya ${existing} penanda.` : ""}
+      </p>
+      <form data-form="add-bookmark" data-chapter="${esc(chapter.id)}">
+        <div class="field">
+          <label for="bookmark-note">Catatan (opsional)</label>
+          <input id="bookmark-note" name="note" maxlength="120" placeholder="Contoh: Adegan hujan di stasiun" />
+          <div class="field-hint">Penanda bisa dibuka lagi dari tombol Penanda atau halaman detail novel.</div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-action="close-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">${icon("bookmark")} Simpan penanda</button>
+        </div>
+      </form>`);
+  }
+
+  async function saveBookmark(form) {
+    const chapter = chapterById(form.dataset.chapter);
+    if (!chapter) return;
+
+    const bookmark = {
+      id: uid("bm"),
+      novelId: chapter.novelId,
+      volumeId: chapter.volumeId,
+      chapterId: chapter.id,
+      percent: Math.round(clamp(state.reader.progress, 0, 100)),
+      note: form.elements.note.value.trim(),
+      createdAt: Date.now()
+    };
+
+    await flushProgress();
+    bookmark.percent = Math.round(clamp(state.reader.progress, 0, 100));
+    await putOne("bookmarks", bookmark);
+
+    const cleanHash = `#/read/${encodeURIComponent(chapter.novelId)}/${encodeURIComponent(chapter.id)}`;
+    if (location.hash !== cleanHash) history.replaceState(null, "", cleanHash);
+    state.route = parseHash();
+    state.reader.restoreProgress = bookmark.percent;
+
+    closeModal();
+    await loadAll();
+    render();
+    toast(`Penanda tersimpan di ${bookmark.percent}%.`, "success");
+  }
+
+  async function deleteBookmark(id) {
+    await deleteOne("bookmarks", id);
+    await loadAll();
+    render();
+    toast("Penanda dihapus.", "success");
+  }
+
+  function currentBlockIndex(blocks = state.reader.blocks) {
+    const article = $("#reader-content");
+    if (!article || !blocks.length) return 0;
+
+    const threshold = window.scrollY + 140;
+    let index = 0;
+    $$("[data-block]", article).forEach((element) => {
+      const top = element.getBoundingClientRect().top + window.scrollY;
+      if (top <= threshold) index = Number(element.dataset.block) || 0;
+    });
+    return clamp(index, 0, blocks.length - 1);
+  }
+
+  function clearSearchHighlights() {
+    $$("mark.search-hit").forEach((mark) => mark.replaceWith(document.createTextNode(mark.textContent)));
+    $("#reader-content")?.normalize();
+    state.search.hits = [];
+    state.search.index = -1;
+  }
+
+  function updateSearchCount() {
+    const count = $("#reader-search-count");
+    if (!count) return;
+    if (!state.search.query.trim()) count.textContent = "";
+    else if (!state.search.hits.length) count.textContent = "0 hasil";
+    else count.textContent = `${state.search.index + 1}/${state.search.hits.length}`;
+  }
+
+  function focusSearchHit() {
+    state.search.hits.forEach((hit) => hit.classList.remove("current"));
+    const hit = state.search.hits[state.search.index];
+    if (!hit) {
+      updateSearchCount();
+      return;
+    }
+    hit.classList.add("current");
+    hit.scrollIntoView({ block: "center", behavior: "smooth" });
+    updateSearchCount();
+  }
+
+  function runReaderSearch(query) {
+    clearSearchHighlights();
+    state.search.query = query || "";
+
+    const needle = state.search.query.trim();
+    const article = $("#reader-content");
+    if (!needle || !article) {
+      updateSearchCount();
+      return;
+    }
+
+    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        return node.parentElement?.closest(".search-hit")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+
+    const lowerNeedle = needle.toLocaleLowerCase("id");
+    nodes.forEach((node) => {
+      const text = node.nodeValue || "";
+      const lowerText = text.toLocaleLowerCase("id");
+      if (!lowerText.includes(lowerNeedle)) return;
+
+      const fragment = document.createDocumentFragment();
+      let from = 0;
+      let position;
+      while ((position = lowerText.indexOf(lowerNeedle, from)) !== -1 && state.search.hits.length < 300) {
+        if (position > from) fragment.appendChild(document.createTextNode(text.slice(from, position)));
+        const mark = document.createElement("mark");
+        mark.className = "search-hit";
+        mark.textContent = text.slice(position, position + needle.length);
+        fragment.appendChild(mark);
+        state.search.hits.push(mark);
+        from = position + needle.length;
+      }
+      if (from < text.length) fragment.appendChild(document.createTextNode(text.slice(from)));
+      node.replaceWith(fragment);
+    });
+
+    state.search.index = state.search.hits.length ? 0 : -1;
+    focusSearchHit();
+  }
+
+  function setSearchOpen(open) {
+    state.search.open = open;
+    $("#reader-search-bar")?.classList.toggle("open", open);
+
+    if (open) {
+      const input = $("#reader-search-input");
+      input?.focus();
+      if (input) runReaderSearch(input.value || state.search.query);
+      return;
+    }
+
+    clearSearchHighlights();
+    const count = $("#reader-search-count");
+    if (count) count.textContent = "";
+  }
+
+  function moveSearch(step) {
+    if (!state.search.hits.length) return;
+    const total = state.search.hits.length;
+    state.search.index = (state.search.index + step + total) % total;
+    focusSearchHit();
+  }
+
+  function refreshTtsButton() {
+    const button = $("#tts-toggle-btn");
+    if (!button) return;
+    const active = state.tts.playing && !state.tts.paused;
+    const label = active ? "Jeda" : state.tts.paused ? "Lanjutkan" : "Putar";
+    button.innerHTML = `${icon(active ? "pause" : "play")} ${label}`;
+  }
+
+  function stopTts(silent = false) {
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    state.tts = { chapterId: null, utterance: null, playing: false, paused: false };
+    refreshTtsButton();
+    if (!silent) toast("Bacaan dihentikan.");
+  }
+
+  function toggleTts() {
+    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === "undefined") {
+      toast("Browser ini tidak mendukung fitur bacakan otomatis.", "error");
+      return;
+    }
+
+    if (state.tts.playing && !state.tts.paused) {
+      window.speechSynthesis.pause();
+      state.tts.paused = true;
+      refreshTtsButton();
+      return;
+    }
+
+    if (state.tts.paused) {
+      window.speechSynthesis.resume();
+      state.tts.paused = false;
+      refreshTtsButton();
+      return;
+    }
+
+    const chapter = chapterById(state.reader.chapterId);
+    if (!chapter) return;
+
+    const blocks = state.reader.blocks.length ? state.reader.blocks : chapterBlocks(chapter.content);
+    const start = currentBlockIndex(blocks);
+    const text = blocks
+      .slice(start)
+      .map((block) => (block.type === "hr" ? "" : block.content))
+      .filter(Boolean)
+      .join(". ");
+
+    if (!text) {
+      toast("Chapter ini belum ada teks untuk dibacakan.", "error");
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = clamp(Number(state.settings.ttsRate) || 1, 0.6, 1.8);
+
+    const voices = window.speechSynthesis.getVoices() || [];
+    const voice = voices.find((item) => item.voiceURI === state.settings.ttsVoice);
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang || "id-ID";
+
+    const finish = () => {
+      if (state.tts.utterance !== utterance) return;
+      state.tts.playing = false;
+      state.tts.paused = false;
+      state.tts.utterance = null;
+      refreshTtsButton();
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish;
+
+    state.tts = { chapterId: chapter.id, utterance, playing: true, paused: false };
+    window.speechSynthesis.speak(utterance);
+    refreshTtsButton();
+    toast(`Membacakan dari paragraf ${start + 1}.`);
+  }
+
+  function refreshVoiceOptions() {
+    const select = $('[data-change="tts-voice"]');
+    if (!select) return;
+
+    const voices = window.speechSynthesis ? (window.speechSynthesis.getVoices() || []) : [];
+    const current = state.settings.ttsVoice || "";
+    select.innerHTML = `<option value="">Default browser</option>` + voices.map((voice) =>
+      `<option value="${esc(voice.voiceURI)}" ${current === voice.voiceURI ? "selected" : ""}>${esc(voice.name)} (${esc(voice.lang)})</option>`
+    ).join("");
+  }
+
+  function openHighlightModal() {
+    const chapter = chapterById(state.reader.chapterId);
+    if (!chapter) return;
+
+    const blocks = state.reader.blocks.length ? state.reader.blocks : chapterBlocks(chapter.content);
+    const selection = window.getSelection();
+    const anchor = selection?.anchorNode;
+    const anchorBlock = anchor instanceof Element
+      ? anchor.closest("[data-block]")
+      : anchor?.parentElement?.closest("[data-block]");
+    const selected = (selection?.toString() || "").trim();
+    const index = anchorBlock
+      ? clamp(Number(anchorBlock.dataset.block) || 0, 0, blocks.length - 1)
+      : currentBlockIndex(blocks);
+    const block = blocks[index];
+    if (!block) return;
+
+    const text = selected || block.content;
+
+    openModal(`
+      <h3>Sorot paragraf</h3>
+      <p>Chapter <strong>${esc(chapter.title)}</strong> · paragraf <strong>${index + 1}</strong>. Teks bisa kamu edit dulu sebelum disimpan.</p>
+      <form data-form="add-highlight" data-chapter="${esc(chapter.id)}" data-block="${index}">
+        <div class="field">
+          <label for="highlight-text">Teks yang disorot</label>
+          <textarea id="highlight-text" name="text" rows="3" maxlength="600">${esc(text)}</textarea>
+        </div>
+        <div class="field">
+          <label>Warna sorotan</label>
+          <div class="color-options">
+            ${HIGHLIGHT_COLORS.map((color, position) => `
+              <label class="color-option">
+                <input type="radio" name="color" value="${color}" ${position === 0 ? "checked" : ""} />
+                <span class="color-swatch hl-${color}"></span>
+                <small>${color}</small>
+              </label>`).join("")}
+          </div>
+        </div>
+        <div class="field">
+          <label for="highlight-note">Catatan (opsional)</label>
+          <input id="highlight-note" name="note" maxlength="120" placeholder="Misal: petunjuk penting" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-action="close-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">${icon("highlighter")} Simpan sorotan</button>
+        </div>
+      </form>`);
+  }
+
+  async function saveHighlight(form) {
+    const chapter = chapterById(form.dataset.chapter);
+    if (!chapter) return;
+
+    const text = form.elements.text.value.trim();
+    if (!text) {
+      toast("Teks sorotan tidak boleh kosong.", "error");
+      return;
+    }
+
+    const color = HIGHLIGHT_COLORS.includes(form.elements.color.value) ? form.elements.color.value : "yellow";
+    const highlight = {
+      id: uid("hl"),
+      novelId: chapter.novelId,
+      volumeId: chapter.volumeId,
+      chapterId: chapter.id,
+      blockIndex: clamp(Number(form.dataset.block) || 0, 0, 5000),
+      text,
+      color,
+      note: form.elements.note.value.trim(),
+      createdAt: Date.now()
+    };
+
+    await flushProgress();
+    await putOne("highlights", highlight);
+
+    const cleanHash = `#/read/${encodeURIComponent(chapter.novelId)}/${encodeURIComponent(chapter.id)}`;
+    if (location.hash !== cleanHash) history.replaceState(null, "", cleanHash);
+    state.route = parseHash();
+    state.reader.restoreProgress = Math.round(clamp(state.reader.progress, 0, 100));
+    state.reader.focusBlock = null;
+
+    closeModal();
+    await loadAll();
+    render();
+    toast("Sorotan tersimpan.", "success");
+  }
+
+  async function deleteHighlight(id) {
+    await deleteOne("highlights", id);
+    await loadAll();
+    render();
+    toast("Sorotan dihapus.", "success");
+  }
+
+  async function toggleFocusMode() {
+    state.settings.focusMode = !state.settings.focusMode;
+    await saveSettings(state.settings);
+
+    const chapter = chapterById(state.reader.chapterId);
+    if (chapter) {
+      const cleanHash = `#/read/${encodeURIComponent(chapter.novelId)}/${encodeURIComponent(chapter.id)}`;
+      if (location.hash !== cleanHash) history.replaceState(null, "", cleanHash);
+      state.route = parseHash();
+      state.reader.restoreProgress = Math.round(clamp(state.reader.progress, 0, 100));
+      state.reader.focusBlock = null;
+    }
+
+    applySettings();
+    render();
+    toast(state.settings.focusMode ? "Mode fokus aktif. Tekan F untuk keluar." : "Mode fokus dimatikan.");
+  }
+
+  function recordReadingTime(seconds = 15) {
+    const key = dateKey();
+    let day = state.readingDays.find((item) => item.date === key);
+    if (!day) {
+      day = { date: key, seconds: 0, chapters: 0 };
+      state.readingDays.push(day);
+    }
+    day.seconds = (day.seconds || 0) + seconds;
+    putOne("readingDays", day).catch(() => {});
+  }
+
+  function recordChapterDone() {
+    const key = dateKey();
+    let day = state.readingDays.find((item) => item.date === key);
+    if (!day) {
+      day = { date: key, seconds: 0, chapters: 0 };
+      state.readingDays.push(day);
+    }
+    day.chapters = (day.chapters || 0) + 1;
+    putOne("readingDays", day).catch(() => {});
+  }
+
+  function toast(message, type = "info") {
+    const root = $("#toast-root");
+    if (!root) return;
+
+    const element = document.createElement("div");
+    element.className = `toast ${type}`;
+    element.textContent = message;
+    root.appendChild(element);
+
+    setTimeout(() => {
+      element.style.opacity = "0";
+      element.style.transform = "translateY(6px)";
+      setTimeout(() => element.remove(), 250);
+    }, 3200);
+  }
+
+  /* ==========================================================
+     Progres baca
+     ========================================================== */
+
+  const saveProgress = debounce(async (chapterId, progress) => {
+    const chapter = chapterById(chapterId);
+    if (!chapter) return;
+
+    chapter.progress = Math.round(clamp(progress, 0, 100));
+    if (chapter.progress > 2) chapter.lastReadAt = Date.now();
+    chapter.updatedAt = Date.now();
+
+    await putOne("chapters", chapter);
+    const index = state.chapters.findIndex((item) => item.id === chapter.id);
+    if (index >= 0) state.chapters[index] = chapter;
+  }, 450);
+
+  async function flushProgress() {
+    await saveProgress.flush();
+  }
+
+  function updateProgressFill(progress) {
+    const fill = $("#reader-progress-fill");
+    if (fill) fill.style.width = `${clamp(progress, 0, 100)}%`;
+  }
+
+  function handleReaderScroll() {
+    if (state.route.name !== "read" || state.reader.restoring) return;
+
+    const article = $("#reader-content");
+    if (!article) return;
+
+    const start = article.getBoundingClientRect().top + window.scrollY;
+    const scrollable = Math.max(1, article.offsetHeight - window.innerHeight + 160);
+    const progress = clamp(((window.scrollY - start) / scrollable) * 100, 0, 100);
+
+    state.reader.progress = progress;
+    updateProgressFill(progress);
+    saveProgress(state.reader.chapterId, progress);
+  }
+
+  function setupReader() {
+    const chapter = chapterById(state.reader.chapterId);
+    if (!chapter) return;
+
+    state.reader.progress = state.reader.restoreProgress || 0;
+    updateProgressFill(state.reader.progress);
+    state.reader.restoring = true;
+
+    requestAnimationFrame(() => {
+      const article = $("#reader-content");
+      if (!article) {
+        state.reader.restoring = false;
+        return;
+      }
+
+      const root = document.documentElement;
+      const previousBehavior = root.style.scrollBehavior;
+      root.style.scrollBehavior = "auto";
+
+      if (state.reader.focusBlock !== null) {
+        const block = $(`#reader-content [data-block="${state.reader.focusBlock}"]`);
+        if (block) {
+          window.scrollTo(0, Math.max(0, block.getBoundingClientRect().top + window.scrollY - 110));
+        }
+        requestAnimationFrame(() => { root.style.scrollBehavior = previousBehavior; });
+        state.reader.focusBlock = null;
+        setTimeout(() => { state.reader.restoring = false; }, 300);
+        return;
+      }
+
+      const start = article.getBoundingClientRect().top + window.scrollY;
+      const scrollable = Math.max(1, article.offsetHeight - window.innerHeight + 160);
+      const target = start + scrollable * ((state.reader.restoreProgress || 0) / 100);
+      window.scrollTo(0, target);
+      requestAnimationFrame(() => { root.style.scrollBehavior = previousBehavior; });
+      setTimeout(() => { state.reader.restoring = false; }, 300);
+    });
+  }
+
+  /* ==========================================================
+     Render utama & interaksi kecil
+     ========================================================== */
+
+  function toggleDrawer(which) {
+    const drawers = $$(".drawer");
+    const backdrop = $("#drawer-backdrop");
+    if (!drawers.length || !backdrop) return;
+
+    const target = $(`#${which}-drawer`);
+    if (!target) return;
+
+    const willOpen = !target.classList.contains("open");
+    drawers.forEach((drawer) => drawer.classList.remove("open"));
+    if (willOpen) target.classList.add("open");
+    backdrop.classList.toggle("open", willOpen);
+  }
+
+  function closeDrawers() {
+    $$(".drawer").forEach((drawer) => drawer.classList.remove("open"));
+    $("#drawer-backdrop")?.classList.remove("open");
+  }
+
+  function filterLibrary() {
+    const query = state.ui.search.trim().toLocaleLowerCase("id");
+    const cards = $$(".novel-card");
+    let visible = 0;
+
+    cards.forEach((card) => {
+      const haystack = (card.dataset.search || "").toLocaleLowerCase("id");
+      const shown = !query || haystack.includes(query);
+      card.classList.toggle("is-hidden", !shown);
+      if (shown) visible += 1;
+    });
+
+    const counter = $("#result-count");
+    if (counter) {
+      const words = state.chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
+      counter.textContent = `${visible} novel · ${formatNumber(words)} kata`;
+    }
+
+    const noResult = $("#no-result");
+    if (noResult) noResult.hidden = visible > 0 || !cards.length;
+  }
+
+  function render() {
+    state.route = parseHash();
+    if (state.route.name !== "read" && state.tts.playing) stopTts(true);
+    applySettings();
+
+    let html;
+
+    switch (state.route.name) {
+      case "novel":
+        html = renderDetail(state.route.params[0]);
+        break;
+      case "read":
+        html = renderReader(state.route.params[0], state.route.params[1]);
+        break;
+      case "upload":
+        html = renderUpload();
+        break;
+      case "settings":
+        html = renderSettingsPage();
+        break;
+      case "library":
+      default:
+        html = renderLibrary();
+        break;
+    }
+
+    $("#app").innerHTML = html;
+
+    if (state.route.name === "read") setupReader();
+    if (state.route.name === "library") filterLibrary();
+  }
+
+  async function openUploadFor(novelId, volumeId = null) {
+    state.upload.boundKey = null;
+    const query = `novel=${encodeURIComponent(novelId)}${volumeId ? `&volume=${encodeURIComponent(volumeId)}` : ""}&mode=manual`;
+    await go(`upload?${query}`);
+  }
+
+  function refreshUploadSubmitState() {
+    const total = state.upload.mode === "folder"
+      ? state.upload.folderParsed.length
+      : state.upload.volumes.reduce((sum, volume) => sum + volume.chapters.filter((chapter) => chapter.file).length, 0);
+
+    $$('[data-form^="upload-"] button[type="submit"]').forEach((button) => {
+      button.disabled = total === 0;
+      const count = $(".submit-count", button);
+      if (count) count.textContent = `(${total} chapter)`;
+    });
+  }
+
+  function previewRangeSetting(key, value) {
+    if (key === "settings-font-size") {
+      state.settings.fontSize = Number(value);
+      $("#font-size-out") && ($("#font-size-out").value = value);
+      const row = $("#font-size-out")?.closest(".option-row");
+      if (row) row.querySelector("small").textContent = `${value} px`;
+    } else if (key === "settings-line-height") {
+      state.settings.lineHeight = Number(value);
+      $("#line-height-out") && ($("#line-height-out").value = Number(value).toFixed(2));
+      const row = $("#line-height-out")?.closest(".option-row");
+      if (row) row.querySelector("small").textContent = Number(value).toFixed(2);
+    } else if (key === "settings-width") {
+      state.settings.width = Number(value);
+      $("#width-out") && ($("#width-out").value = value);
+      const row = $("#width-out")?.closest(".option-row");
+      if (row) row.querySelector("small").textContent = `${value} px`;
+    } else if (key === "tts-rate") {
+      state.settings.ttsRate = Number(value);
+      const out = $("#tts-rate-out");
+      if (out) out.value = `${Number(value).toFixed(1)}×`;
+      const row = out?.closest(".option-row");
+      if (row) row.querySelector("small").textContent = `${Number(value).toFixed(2)}×`;
+    }
+    applySettings();
+  }
+
+  /* ==========================================================
+     Event listeners
+     ========================================================== */
+
+  document.addEventListener("click", async (event) => {
+    if (event.target instanceof Element && event.target.classList.contains("modal-overlay")) {
+      closeModal();
+      return;
+    }
+
+    const link = event.target instanceof Element ? event.target.closest('a[href^="#/"]') : null;
+    if (link && state.route.name === "read") await flushProgress();
+
+    const element = event.target instanceof Element ? event.target.closest("[data-action]") : null;
+    if (!element) return;
+
+    const action = element.dataset.action;
+    const id = element.dataset.id;
+
+    try {
+      switch (action) {
+        case "close-modal":
+          closeModal();
+          break;
+
+        case "theme": {
+          const theme = element.dataset.theme;
+          await saveSettings({ theme });
+          $$('[data-action="theme"]').forEach((button) => {
+            button.classList.toggle("active", button.dataset.theme === theme);
+          });
+          toast(`Tema ${theme} diterapkan.`);
+          break;
+        }
+
+        case "toggle-toc":
+          toggleDrawer("toc");
+          break;
+
+        case "toggle-bookmarks":
+          toggleDrawer("bookmark");
+          break;
+
+        case "toggle-history":
+          toggleDrawer("history");
+          break;
+
+        case "add-bookmark":
+          openBookmarkModal();
+          break;
+
+        case "delete-bookmark":
+          await deleteBookmark(id);
+          break;
+
+        case "toggle-search":
+          setSearchOpen(!state.search.open);
+          break;
+
+        case "close-search":
+          setSearchOpen(false);
+          break;
+
+        case "search-next":
+          moveSearch(1);
+          break;
+
+        case "search-prev":
+          moveSearch(-1);
+          break;
+
+        case "toggle-highlights":
+          toggleDrawer("highlight");
+          break;
+
+        case "add-highlight":
+          openHighlightModal();
+          break;
+
+        case "delete-highlight":
+          await deleteHighlight(id);
+          break;
+
+        case "open-tts":
+          toggleDrawer("tts");
+          break;
+
+        case "tts-toggle":
+          toggleTts();
+          break;
+
+        case "tts-stop":
+          stopTts();
+          break;
+
+        case "toggle-focus":
+          await toggleFocusMode();
+          break;
+
+        case "toggle-reader-settings":
+          toggleDrawer("settings");
+          break;
+
+        case "close-drawers":
+          closeDrawers();
+          break;
+
+        case "switch-upload-mode":
+          state.upload.mode = element.dataset.mode;
+          render();
+          break;
+
+        case "make-volumes": {
+          const count = clamp(Number($("#volume-count")?.value) || 1, 1, 100);
+          const chapterCount = clamp(Number($("#chapter-count")?.value) || 0, 0, 200);
+          state.upload.volumes = Array.from({ length: count }, (_, index) => makeDraftVolume(index + 1, "", chapterCount));
+          render();
+          break;
+        }
+
+        case "generate-chapters": {
+          const volumeIndex = Number(element.dataset.vi);
+          const volume = state.upload.volumes[volumeIndex];
+          if (!volume) break;
+
+          const input = $(`[data-input="vol-chapter-count"][data-vi="${volumeIndex}"]`);
+          const count = clamp(Number(input?.value) || 0, 0, 200);
+          volume.chapters = Array.from({ length: count }, (_, index) => makeDraftChapter(index + 1));
+          render();
+          break;
+        }
+
+        case "add-volume": {
+          const nextNumber = state.upload.volumes.reduce((max, volume) => Math.max(max, volume.number), 0) + 1;
+          state.upload.volumes.push(makeDraftVolume(nextNumber, "", 3));
+          render();
+          break;
+        }
+
+        case "remove-volume":
+          state.upload.volumes.splice(Number(element.dataset.vi), 1);
+          render();
+          break;
+
+        case "add-chapter": {
+          const volume = state.upload.volumes[Number(element.dataset.vi)];
+          if (volume) volume.chapters.push(makeDraftChapter(volume.chapters.length + 1));
+          render();
+          break;
+        }
+
+        case "remove-chapter": {
+          const volume = state.upload.volumes[Number(element.dataset.vi)];
+          if (volume) volume.chapters.splice(Number(element.dataset.ci), 1);
+          render();
+          break;
+        }
+
+        case "mark-read": {
+          const chapter = chapterById(id);
+          if (!chapter) break;
+          if ((chapter.progress || 0) < 100) recordChapterDone();
+          chapter.progress = 100;
+          chapter.lastReadAt = Date.now();
+          chapter.updatedAt = Date.now();
+          await putOne("chapters", chapter);
+          await loadAll();
+          render();
+          toast("Chapter ditandai selesai.", "success");
+          break;
+        }
+
+        case "reset-progress": {
+          const chapter = chapterById(id);
+          if (!chapter) break;
+          chapter.progress = 0;
+          chapter.lastReadAt = null;
+          chapter.updatedAt = Date.now();
+          await putOne("chapters", chapter);
+          await loadAll();
+          render();
+          toast("Progres chapter direset.");
+          break;
+        }
+
+        case "edit-novel": {
+          const novel = novelById(id);
+          if (novel) editNovelModal(novel);
+          break;
+        }
+
+        case "delete-novel": {
+          const novel = novelById(id);
+          if (!novel) break;
+          confirmModal({
+            title: "Hapus novel?",
+            message: `Novel "${novel.title}" beserta seluruh volume, chapter, dan progres baca akan dihapus permanen dari perangkat ini.`,
+            action: "confirm-delete-novel",
+            id
+          });
+          break;
+        }
+
+        case "confirm-delete-novel": {
+          const volumes = volumesOf(id).map((volume) => volume.id);
+          const chapters = chaptersOfNovel(id).map((chapter) => chapter.id);
+          const bookmarks = bookmarksOfNovel(id).map((bookmark) => bookmark.id);
+          const highlights = highlightsOfNovel(id).map((highlight) => highlight.id);
+          await deleteMany("bookmarks", bookmarks);
+          await deleteMany("highlights", highlights);
+          await deleteMany("chapters", chapters);
+          await deleteMany("volumes", volumes);
+          await deleteOne("novels", id);
+          closeModal();
+          await loadAll();
+          go("library");
+          toast("Novel berhasil dihapus.", "success");
+          break;
+        }
+
+        case "delete-chapter": {
+          const chapter = chapterById(id);
+          if (!chapter) break;
+          confirmModal({
+            title: "Hapus chapter?",
+            message: `Chapter "${chapter.title}" akan dihapus permanen.`,
+            action: "confirm-delete-chapter",
+            id
+          });
+          break;
+        }
+
+        case "confirm-delete-chapter": {
+          const wasReading = state.route.name === "read" && state.reader.chapterId === id;
+          const bookmarks = bookmarksOfChapter(id).map((bookmark) => bookmark.id);
+          const highlights = highlightsOfChapter(id).map((highlight) => highlight.id);
+          await deleteMany("bookmarks", bookmarks);
+          await deleteMany("highlights", highlights);
+          await deleteOne("chapters", id);
+          closeModal();
+          await loadAll();
+
+          if (wasReading) {
+            const novelId = state.route.params[0];
+            await go(`novel/${encodeURIComponent(novelId)}`);
+          } else {
+            render();
+          }
+          toast("Chapter berhasil dihapus.", "success");
+          break;
+        }
+
+        case "add-volume-to-novel":
+          await openUploadFor(id);
+          break;
+
+        case "add-chapter-to-volume":
+          await openUploadFor(element.dataset.novel, element.dataset.volume || null);
+          break;
+
+        case "install-app": {
+          const prompt = state.installPrompt;
+          if (!prompt) {
+            toast("Gunakan menu browser → Install app / Add to Home screen.", "info");
+            break;
+          }
+          await prompt.prompt();
+          const choice = await prompt.userChoice;
+          if (choice?.outcome === "accepted") {
+            state.installed = true;
+            toast("NovelKu berhasil dipasang.", "success");
+          }
+          state.installPrompt = null;
+          render();
+          break;
+        }
+
+        case "dismiss-install":
+          state.installDismissed = true;
+          render();
+          break;
+
+        case "export":
+          exportBackup();
+          break;
+
+        case "import":
+          $("#import-input")?.click();
+          break;
+
+        case "confirm-import":
+          await applyImport(element.dataset.mode);
+          break;
+
+        case "clear-all":
+          confirmModal({
+            title: "Hapus semua data?",
+            message: "Seluruh novel, volume, chapter, dan progres baca akan dihapus permanen. Unduh cadangan dulu kalau belum yakin.",
+            confirmLabel: "Ya, hapus semua",
+            action: "confirm-clear",
+            id: "all"
+          });
+          break;
+
+        case "confirm-clear":
+          await clearAllData();
+          break;
+
+        case "seed-demo":
+          confirmModal({
+            title: "Muat novel contoh?",
+            message: "Novel contoh akan mengganti seluruh novel yang sedang tersimpan di perangkat ini.",
+            confirmLabel: "Ya, ganti",
+            action: "confirm-seed-demo",
+            id: "demo"
+          });
+          break;
+
+        case "confirm-seed-demo":
+          await seedIfEmpty(true);
+          await loadAll();
+          go("library");
+          toast("Novel contoh berhasil dimuat.", "success");
+          break;
+
+        default:
+          break;
+      }
+    } catch (error) {
+      toast(error?.message || "Ada kesalahan. Coba lagi.", "error");
+    }
+  });
+
+  document.addEventListener("change", async (event) => {
+    const element = event.target;
+    const key = element.dataset?.change;
+    if (!key) return;
+
+    try {
+      switch (key) {
+        case "sort":
+          state.ui.sort = element.value;
+          render();
+          break;
+
+        case "novel-cover": {
+          const file = element.files[0];
+          if (!file) break;
+          state.upload.novel.cover = await readImageAsDataURL(file);
+          render();
+          toast("Cover siap dipakai.", "success");
+          break;
+        }
+
+        case "chapter-file": {
+          const volumeIndex = Number(element.dataset.vi);
+          const chapterIndex = Number(element.dataset.ci);
+          const chapter = state.upload.volumes[volumeIndex]?.chapters[chapterIndex];
+          if (!chapter) break;
+
+          chapter.file = element.files[0] || null;
+          const label = $(`#label-${chapter.id}`);
+          if (label) {
+            label.classList.toggle("has-file", Boolean(chapter.file));
+            const text = label.querySelector("span");
+            if (text) text.textContent = chapter.file ? chapter.file.name : "Pilih file .txt / .md";
+          }
+          refreshUploadSubmitState();
+          break;
+        }
+
+        case "folder-files":
+          parseFolderFiles(element.files);
+          render();
+          if (state.upload.folderParsed.length) toast(`${state.upload.folderParsed.length} chapter terdeteksi.`, "success");
+          break;
+
+        case "import-file": {
+          const file = element.files[0];
+          if (!file) break;
+
+          let payload;
+          try {
+            payload = JSON.parse(await file.text());
+          } catch {
+            toast("File bukan JSON yang valid.", "error");
+            break;
+          }
+
+          if (!Array.isArray(payload?.novels) || !Array.isArray(payload?.volumes) || !Array.isArray(payload?.chapters)) {
+            toast("Format cadangan tidak dikenali.", "error");
+            break;
+          }
+
+          openImportModal(payload);
+          element.value = "";
+          break;
+        }
+
+        case "chapter-select":
+          await go(`read/${encodeURIComponent(state.route.params[0])}/${encodeURIComponent(element.value)}`);
+          break;
+
+        case "settings-font-family":
+          await saveSettings({ fontFamily: element.value });
+          break;
+
+        case "settings-font-size":
+          await saveSettings({ fontSize: Number(element.value) });
+          previewRangeSetting("settings-font-size", element.value);
+          break;
+
+        case "settings-line-height":
+          await saveSettings({ lineHeight: Number(element.value) });
+          previewRangeSetting("settings-line-height", element.value);
+          break;
+
+        case "settings-width":
+          await saveSettings({ width: Number(element.value) });
+          previewRangeSetting("settings-width", element.value);
+          break;
+
+        case "settings-focus":
+          await toggleFocusMode();
+          break;
+
+        case "tts-voice":
+          await saveSettings({ ttsVoice: element.value });
+          if (state.tts.playing) stopTts(true);
+          toast("Suara bacaan diperbarui.", "success");
+          break;
+
+        case "tts-rate":
+          await saveSettings({ ttsRate: Number(element.value) });
+          previewRangeSetting("tts-rate", element.value);
+          break;
+
+        default:
+          break;
+      }
+    } catch (error) {
+      toast(error?.message || "Ada kesalahan.", "error");
+    }
+  });
+
+  document.addEventListener("input", (event) => {
+    const element = event.target;
+    const inputKey = element.dataset?.input;
+
+    if (inputKey === "search") {
+      state.ui.search = element.value;
+      filterLibrary();
+      return;
+    }
+
+    if (inputKey === "reader-search") {
+      runReaderSearch(element.value);
+      return;
+    }
+
+    if (inputKey === "tts-rate") {
+      previewRangeSetting("tts-rate", element.value);
+      return;
+    }
+
+    switch (inputKey) {
+      case "novel-title": state.upload.novel.title = element.value; break;
+      case "novel-author": state.upload.novel.author = element.value; break;
+      case "novel-description": state.upload.novel.description = element.value; break;
+      case "vol-title": {
+        const volume = state.upload.volumes[Number(element.dataset.vi)];
+        if (volume) volume.title = element.value;
+        break;
+      }
+      case "chap-title": {
+        const chapter = state.upload.volumes[Number(element.dataset.vi)]?.chapters[Number(element.dataset.ci)];
+        if (chapter) chapter.title = element.value;
+        break;
+      }
+      default:
+        break;
+    }
+
+    const changeKey = element.dataset?.change;
+    if (
+      changeKey === "settings-font-size" ||
+      changeKey === "settings-line-height" ||
+      changeKey === "settings-width"
+    ) {
+      previewRangeSetting(changeKey, element.value);
+    }
+  });
+
+  document.addEventListener("submit", async (event) => {
+    const form = event.target;
+    const key = form.dataset?.form;
+    if (!key) return;
+
+    event.preventDefault();
+
+    try {
+      if (key === "upload-manual") await saveUpload("manual");
+      if (key === "upload-folder") await saveUpload("folder");
+      if (key === "edit-novel") await saveEditedNovel(form);
+      if (key === "add-bookmark") await saveBookmark(form);
+      if (key === "add-highlight") await saveHighlight(form);
+    } catch (error) {
+      toast(error?.message || "Gagal menyimpan.", "error");
+    }
+  });
+
+  window.addEventListener("hashchange", async () => {
+    await flushProgress();
+    state.route = parseHash();
+
+    const root = document.documentElement;
+    const previousBehavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => { root.style.scrollBehavior = previousBehavior; });
+
+    render();
+  });
+
+  let scrollTicking = false;
+  window.addEventListener("scroll", () => {
+    if (scrollTicking) return;
+    scrollTicking = true;
+    requestAnimationFrame(() => {
+      scrollTicking = false;
+      handleReaderScroll();
+    });
+  }, { passive: true });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      closeModal();
+      closeDrawers();
+      if (state.search.open) setSearchOpen(false);
+      return;
+    }
+
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && state.route.name === "read") {
+      event.preventDefault();
+      setSearchOpen(true);
+      return;
+    }
+
+    if (document.activeElement?.id === "reader-search-input" && event.key === "Enter") {
+      event.preventDefault();
+      moveSearch(event.shiftKey ? -1 : 1);
+      return;
+    }
+
+    const tag = document.activeElement?.tagName;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+    if (state.route.name !== "read") return;
+
+    const chapters = chaptersOfNovel(state.route.params[0]);
+    const index = chapters.findIndex((chapter) => chapter.id === state.reader.chapterId);
+
+    if (event.key === "ArrowRight" && chapters[index + 1]) {
+      event.preventDefault();
+      go(`read/${encodeURIComponent(state.route.params[0])}/${encodeURIComponent(chapters[index + 1].id)}`);
+    }
+
+    if (event.key === "ArrowLeft" && chapters[index - 1]) {
+      event.preventDefault();
+      go(`read/${encodeURIComponent(state.route.params[0])}/${encodeURIComponent(chapters[index - 1].id)}`);
+    }
+
+    if (event.key.toLowerCase() === "m") {
+      event.preventDefault();
+      toggleDrawer("toc");
+    }
+
+    if (event.key.toLowerCase() === "b") {
+      event.preventDefault();
+      openBookmarkModal();
+    }
+
+    if (event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      toggleFocusMode();
+    }
+  });
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    state.installPrompt = event;
+    if (state.booted) render();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    state.installed = true;
+    state.installPrompt = null;
+    if (state.booted) render();
+    toast("NovelKu berhasil dipasang di perangkat.", "success");
+  });
+
+  /* ==========================================================
+     Bootstrap
+     ========================================================== */
+
+  async function init() {
+    try {
+      await loadAll();
+      await seedIfEmpty();
+      await loadAll();
+    } catch (error) {
+      $("#app").innerHTML = `
+        <main class="app-shell">
+          <div class="empty" style="margin-top:40px">
+            <div class="empty-icon">⚠️</div>
+            <h2>Tidak bisa membuka penyimpanan</h2>
+            <p>${esc(error?.message || "Browser tidak mengizinkan IndexedDB.")}</p>
+            <p>Buka lewat <code>http://localhost</code> atau hosting HTTPS, bukan file lokal.</p>
+          </div>
+        </main>`;
+      return;
+    }
+
+    render();
+    state.booted = true;
+
+    setInterval(() => {
+      if (state.route.name === "read" && !document.hidden) recordReadingTime(15);
+    }, 15000);
+
+    if (window.speechSynthesis) {
+      window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoiceOptions);
+    }
+    window.addEventListener("pagehide", () => stopTts(true));
+
+    if (
+      "serviceWorker" in navigator &&
+      (location.protocol === "https:" || ["localhost", "127.0.0.1"].includes(location.hostname))
+    ) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+  }
+
+  init();
+})();
