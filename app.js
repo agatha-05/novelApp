@@ -587,6 +587,12 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
      ========================================================== */
 
   function header(active = "library") {
+    const navItems = [
+      { key: "library", href: "#/library", label: "Perpustakaan", iconName: "book" },
+      { key: "upload", href: "#/upload", label: "Upload", iconName: "upload" },
+      { key: "settings", href: "#/settings", label: "Pengaturan", iconName: "settings" }
+    ];
+
     return `
       <header class="topbar">
         <div class="topbar-inner">
@@ -595,12 +601,20 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
             <span>NovelKu</span>
           </a>
           <nav class="nav" aria-label="Navigasi utama">
-            <a href="#/library" class="${active === "library" ? "active" : ""}" aria-label="Perpustakaan" title="Perpustakaan">${icon("book")}<span class="nav-text">Perpustakaan</span></a>
-            <a href="#/upload" class="${active === "upload" ? "active" : ""}" aria-label="Upload" title="Upload">${icon("upload")}<span class="nav-text">Upload</span></a>
-            <a href="#/settings" class="${active === "settings" ? "active" : ""}" aria-label="Pengaturan" title="Pengaturan">${icon("settings")}<span class="nav-text">Pengaturan</span></a>
+            ${navItems.map((item) => `
+              <a href="${item.href}" class="${active === item.key ? "active" : ""}" aria-label="${item.label}" title="${item.label}">${icon(item.iconName)}<span class="nav-text">${item.label}</span></a>
+            `).join("")}
           </nav>
         </div>
-      </header>`;
+      </header>
+      <nav class="bottom-nav" aria-label="Navigasi bawah">
+        ${navItems.map((item) => `
+          <a href="${item.href}" class="${active === item.key ? "active" : ""}" aria-label="${item.label}" title="${item.label}">
+            ${icon(item.iconName)}
+            <span>${item.label === "Perpustakaan" ? "Beranda" : item.label}</span>
+          </a>
+        `).join("")}
+      </nav>`;
   }
 
   function coverHtml(novel, className = "") {

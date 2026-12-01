@@ -18,6 +18,7 @@ Website pembaca novel statis (tanpa backend) yang bisa kamu hosting **gratis**. 
 - **Mode fokus** (`F`): sembunyikan tombol saat membaca, keluar lewat tombol kecil atau `F`.
 - **Streak baca & total waktu baca** di beranda.
 - Kartu **Lanjutkan dari terakhir kamu baca** di beranda + statistik chapter selesai.
+- Tampilan mobile seperti aplikasi: navigasi bawah (Beranda, Upload, Pengaturan), kartu novel ringkas, panel bawah untuk modal, dan tombol kontrol yang nyaman disentuh.
 - Tema terang/gelap/sepia, ukuran & jenis font, lebar halaman.
 - Pencarian novel, statistik, cover novel.
 - Cadangkan/import data ke file JSON.
