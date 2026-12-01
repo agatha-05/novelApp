@@ -11,8 +11,9 @@ Website pembaca novel statis (tanpa backend) yang bisa kamu hosting **gratis**. 
 - Deteksi otomatis nomor volume/chapter dari nama folder & file.
 - Daftar isi per volume, navigasi chapter sebelumnya/berikutnya, keyboard `←`/`→`.
 - Tersimpan progres baca per chapter (lanjut baca otomatis).
+- **Menu pembaca** (`⋯`): sorotan, bacakan chapter, penanda, riwayat, mode fokus, dan pengaturan baca dalam satu menu agar toolbar HP tidak penuh.
 - **Penanda**: simpan posisi baca + catatan, lalu lompat kembali ke posisi itu kapan saja (tombol Penanda / shortcut `B`).
-- **Riwayat baca**: lihat chapter terakhir yang dibuka dari tombol jam di pembaca.
+- **Riwayat baca**: lihat chapter terakhir yang dibuka dari menu pembaca.
 - **Cari dalam chapter** (`Ctrl+F`): sorot semua hasil, tombol hasil sebelumnya/berikutnya (`Enter`/`Shift+Enter`).
 - **Bacakan chapter** (text-to-speech): putar/jeda, pilih suara, atur kecepatan.
 - **Sorotan & catatan paragraf**: pilih teks atau sorot paragraf, pilih warna, lalu kumpulkan di panel Sorotan atau halaman detail novel.

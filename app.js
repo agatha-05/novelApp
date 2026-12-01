@@ -143,7 +143,8 @@
     focus: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="12" cy="12" r="2.5"/>',
     flame: '<path d="M12 3c1.2 3-2 4-2 7a2 2 0 0 0 4 0c3 3 3 6 1 8a5 5 0 0 1-8-4c0-4 5-5 5-11Z"/>',
     up: '<path d="m6 14 6-6 6 6"/>',
-    down: '<path d="m6 10 6 6 6-6"/>'
+    down: '<path d="m6 10 6 6 6-6"/>',
+    more: '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>'
   };
 
   function icon(name, className = "icon") {
@@ -1240,13 +1241,16 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
         <span class="spacer"></span>
         <button class="btn btn-icon btn-ghost" data-action="toggle-search" aria-label="Cari dalam chapter" title="Cari dalam chapter (Ctrl+F)">${icon("search")}</button>
         <button class="btn btn-icon btn-ghost" data-action="add-bookmark" aria-label="Tambah penanda" title="Tambah penanda (B)">${icon("bookmark")}</button>
-        <button class="btn btn-icon btn-ghost" data-action="toggle-highlights" aria-label="Sorotan saya" title="Sorotan saya">${icon("highlighter")}</button>
-        <button class="btn btn-icon btn-ghost" data-action="open-tts" aria-label="Bacakan chapter" title="Bacakan chapter">${icon("speaker")}</button>
-        <button class="btn btn-icon btn-ghost" data-action="toggle-bookmarks" aria-label="Penanda saya" title="Penanda saya">${icon("book")}</button>
-        <button class="btn btn-icon btn-ghost" data-action="toggle-history" aria-label="Riwayat baca" title="Riwayat baca">${icon("clock")}</button>
         <button class="btn btn-icon btn-ghost" data-action="toggle-toc" aria-label="Daftar isi" title="Daftar isi (M)">${icon("list")}</button>
-        <button class="btn btn-icon btn-ghost" data-action="toggle-focus" aria-label="Mode fokus" title="Mode fokus (F)">${icon("focus")}</button>
-        <button class="btn btn-icon btn-ghost" data-action="toggle-reader-settings" aria-label="Pengaturan baca" title="Pengaturan baca">${icon("sliders")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="toggle-reader-menu" aria-label="Menu pembaca" aria-haspopup="menu" aria-expanded="false" title="Menu pembaca">${icon("more")}</button>
+        <div class="reader-menu" id="reader-menu" role="menu" aria-label="Menu pembaca">
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-highlights">${icon("highlighter")} <span>Sorotan saya</span></button>
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="open-tts">${icon("speaker")} <span>Bacakan chapter</span></button>
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-bookmarks">${icon("book")} <span>Penanda saya</span></button>
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-history">${icon("clock")} <span>Riwayat baca</span></button>
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-focus">${icon("focus")} <span>Mode fokus</span></button>
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-reader-settings">${icon("sliders")} <span>Pengaturan baca</span></button>
+        </div>
       </header>
 
       <div class="reader-search-bar ${state.search.open ? "open" : ""}" id="reader-search-bar">
@@ -2733,6 +2737,20 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     $("#drawer-backdrop")?.classList.remove("open");
   }
 
+  function toggleReaderMenu(forceOpen) {
+    const menu = $("#reader-menu");
+    const button = $('[data-action="toggle-reader-menu"]');
+    if (!menu) return;
+
+    const open = typeof forceOpen === "boolean" ? forceOpen : !menu.classList.contains("open");
+    menu.classList.toggle("open", open);
+    button?.setAttribute("aria-expanded", String(open));
+  }
+
+  function closeReaderMenu() {
+    toggleReaderMenu(false);
+  }
+
   function filterLibrary() {
     const query = state.ui.search.trim().toLocaleLowerCase("id");
     const cards = $$(".novel-card");
@@ -2928,6 +2946,14 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       return;
     }
 
+    if (
+      event.target instanceof Element
+      && !event.target.closest("#reader-menu")
+      && !event.target.closest('[data-action="toggle-reader-menu"]')
+    ) {
+      closeReaderMenu();
+    }
+
     const link = event.target instanceof Element ? event.target.closest('a[href^="#/"]') : null;
     if (link && state.route.name === "read") await flushProgress();
 
@@ -2952,6 +2978,10 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           toast(`Tema ${theme} diterapkan.`);
           break;
         }
+
+        case "toggle-reader-menu":
+          toggleReaderMenu();
+          break;
 
         case "toggle-toc":
           toggleDrawer("toc");
@@ -3282,6 +3312,8 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     } catch (error) {
       toast(error?.message || "Ada kesalahan. Coba lagi.", "error");
     }
+
+    if (action !== "toggle-reader-menu") closeReaderMenu();
   });
 
   document.addEventListener("change", async (event) => {
@@ -3493,6 +3525,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     if (event.key === "Escape") {
       closeModal();
       closeDrawers();
+      closeReaderMenu();
       if (state.search.open) setSearchOpen(false);
       return;
     }

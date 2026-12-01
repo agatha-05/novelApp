@@ -1055,6 +1055,51 @@ img {
 
 .reader-topbar .spacer { flex: 1; }
 
+.reader-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: clamp(14px, 4vw, 34px);
+  z-index: 80;
+  width: 226px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  display: none;
+}
+
+.reader-menu.open {
+  display: block;
+}
+
+.reader-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.reader-menu-item:hover,
+.reader-menu-item:focus-visible {
+  background: var(--panel-2);
+}
+
+.reader-menu-item .icon {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+
 .reader-book-title {
   color: var(--muted);
   font-size: 12.5px;
@@ -2100,12 +2145,18 @@ body.focus-mode .focus-exit { display: inline-flex; }
 
   .reader-topbar {
     padding: calc(7px + env(safe-area-inset-top)) 7px 7px;
-    gap: 2px;
+    gap: 6px;
   }
   .reader-topbar .brand { display: none; }
-  .reader-topbar .btn-icon { width: 32px; min-height: 32px; height: 32px; }
-  .reader-topbar .btn-icon .icon { width: 17px; height: 17px; }
-  .reader-search-bar { top: 46px; padding: 7px 8px; gap: 5px; }
+  .reader-topbar .btn-icon { width: 40px; min-height: 40px; height: 40px; }
+  .reader-topbar .btn-icon .icon { width: 18px; height: 18px; }
+  .reader-menu {
+    top: calc(100% + 6px);
+    right: 8px;
+    width: min(240px, calc(100vw - 16px));
+  }
+  .reader-menu-item { min-height: 44px; }
+  .reader-search-bar { top: calc(54px + env(safe-area-inset-top)); padding: 7px 8px; gap: 5px; }
   .reader-search-count { min-width: 44px; font-size: 11px; }
   .reader-page {
     width: calc(100% - 28px);
