@@ -803,8 +803,9 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
               ${
                 continueId
                   ? `<a class="btn btn-primary" href="#/read/${encodeURIComponent(novelId)}/${encodeURIComponent(continueId)}">${icon("book")} ${last ? "Lanjutkan membaca" : "Mulai membaca"}</a>`
-                  : `<button class="btn" data-action="add-chapter-to-volume" data-novel="${esc(novelId)}">${icon("plus")} Tambah chapter</button>`
+                  : ""
               }
+              <button class="btn" data-action="choose-add-chapter" data-id="${esc(novelId)}">${icon("plus")} Tambah chapter</button>
               <button class="btn" data-action="add-volume-to-novel" data-id="${esc(novelId)}">${icon("plus")} Volume baru</button>
               <button class="btn btn-ghost" data-action="edit-novel" data-id="${esc(novelId)}">${icon("edit")} Edit</button>
               <button class="btn btn-danger btn-sm" data-action="delete-novel" data-id="${esc(novelId)}">${icon("trash")} Hapus</button>
@@ -1306,13 +1307,15 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     };
   }
 
-  function makeDraftVolume(number, title = "", chapterCount = 3) {
+  function makeDraftVolume(number, title = "", chapterCount = 3, chapterStart = 1) {
     const safeCount = clamp(Number(chapterCount) || 0, 0, 200);
+    const start = Math.max(1, Number(chapterStart) || 1);
     return {
       id: uid("draftvol"),
       number,
       title: title || `Volume ${number}`,
-      chapters: Array.from({ length: safeCount }, (_, index) => makeDraftChapter(index + 1))
+      chapterStart: start,
+      chapters: Array.from({ length: safeCount }, (_, index) => makeDraftChapter(start + index))
     };
   }
 
@@ -1320,6 +1323,15 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     const mode = state.route.query.get("mode") === "manual" || novelParam ? "manual" : "folder";
     const novel = novelParam ? novelById(novelParam) : null;
     const volume = volumeParam ? state.volumes.find((item) => item.id === volumeParam) : null;
+    const nextChapterNumber = volume
+      ? state.chapters
+          .filter((chapter) => chapter.volumeId === volume.id)
+          .reduce((max, chapter) => Math.max(max, chapter.number || 0), 0) + 1
+      : 1;
+    const nextVolumeNumber = novel
+      ? volumesOf(novel.id).reduce((max, item) => Math.max(max, item.number || 0), 0) + 1
+      : 1;
+    const draftVolumeNumber = volume?.number || nextVolumeNumber;
 
     state.upload = {
       boundKey: key,
@@ -1329,7 +1341,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       novel: novel
         ? { title: novel.title, author: novel.author, description: novel.description, cover: novel.cover }
         : { title: "", author: "", description: "", cover: "" },
-      volumes: [makeDraftVolume(volume?.number || 1, volume?.title || "", 3)],
+      volumes: [makeDraftVolume(draftVolumeNumber, volume?.title || "", 3, nextChapterNumber)],
       folderFiles: [],
       folderParsed: []
     };
@@ -1491,6 +1503,33 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       </div>`;
   }
 
+  function targetVolumeSelectHtml() {
+    const draft = state.upload;
+    const volumes = draft.novelId
+      ? volumesOf(draft.novelId).sort((a, b) => (a.number || 0) - (b.number || 0))
+      : [];
+
+    if (!volumes.length) return "";
+
+    return `
+      <section class="card">
+        <h2>Simpan ke volume</h2>
+        <p class="card-desc">Pilih volume lama agar chapter baru ditambahkan ke sana, bukan membuat volume baru.</p>
+        <div class="field">
+          <label for="target-volume">Volume tujuan</label>
+          <select id="target-volume" data-change="target-volume">
+            <option value="" ${draft.targetVolumeId ? "" : "selected"}>Buat volume baru</option>
+            ${volumes.map((volume) => `
+              <option value="${esc(volume.id)}" ${draft.targetVolumeId === volume.id ? "selected" : ""}>
+                Volume ${volume.number} — ${esc(volume.title)} (${chaptersOfVolume(volume.id).length} chapter)
+              </option>
+            `).join("")}
+          </select>
+          <p class="field-hint">Volume baru hanya dibuat kalau kamu memilih "Buat volume baru".</p>
+        </div>
+      </section>`;
+  }
+
   function renderVolumeEditor(volume, volumeIndex) {
     return `
       <div class="volume-editor">
@@ -1570,6 +1609,8 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
                       ${draft.novelId ? "" : novelFieldsHtml()}
                     </section>
 
+                    ${targetVolumeSelectHtml()}
+
                     <section class="card">
                       <h2>2. Pilih folder chapter</h2>
                       <p class="card-desc">Pilih satu folder yang berisi subfolder volume dan file chapter di dalamnya.</p>
@@ -1599,9 +1640,11 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
                       ${draft.novelId ? "" : novelFieldsHtml()}
                     </section>
 
+                    ${targetVolumeSelectHtml()}
+
                     <section class="card">
-                      <h2>${draft.novelId ? "Volume & chapter baru" : "2. Volume & chapter"}</h2>
-                      <p class="card-desc">Tentukan jumlah volume, lalu jumlah chapter per volume. Kamu juga bisa menambah/menghapus baris manual.</p>
+                      <h2>${draft.novelId ? (draft.targetVolumeId ? "Chapter baru" : "Volume & chapter baru") : "2. Volume & chapter"}</h2>
+                      <p class="card-desc">${draft.targetVolumeId ? "Chapter akan ditambahkan ke volume yang dipilih. Kamu tetap bisa menambah atau mengurangi baris chapter." : "Tentukan jumlah volume, lalu jumlah chapter per volume. Kamu juga bisa menambah/menghapus baris manual."}</p>
                       <div class="grid-2">
                         <div class="field">
                           <label for="volume-count">Jumlah volume</label>
@@ -1821,9 +1864,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       const now = Date.now();
       const volumeEntities = [];
       const chapterEntities = [];
-      let nextVolumeNumber = targetVolume
-        ? targetVolume.number
-        : existingVolumes.reduce((max, volume) => Math.max(max, volume.number), 0);
+      let nextVolumeNumber = existingVolumes.reduce((max, volume) => Math.max(max, volume.number), 0);
 
       for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
         const group = groups[groupIndex];
@@ -2765,6 +2806,93 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     await go(`upload?${query}`);
   }
 
+  async function openAddChapterModal(novelId) {
+    const novel = novelById(novelId);
+    if (!novel) return;
+
+    const volumes = volumesOf(novelId).sort((a, b) => (a.number || 0) - (b.number || 0));
+    if (!volumes.length) {
+      await openUploadFor(novelId);
+      return;
+    }
+
+    openModal(`
+      <h3>Tambah chapter</h3>
+      <p>Pilih volume yang sudah ada supaya chapter baru ditambahkan ke volume itu, bukan membuat volume baru.</p>
+      <div class="volume-choice-list">
+        ${volumes.map((volume) => `
+          <button type="button" class="volume-choice" data-action="pick-add-volume" data-novel="${esc(novelId)}" data-volume="${esc(volume.id)}">
+            <span class="volume-choice-number">${volume.number}</span>
+            <span class="volume-choice-body">
+              <strong>${esc(volume.title)}</strong>
+              <small>${chaptersOfVolume(volume.id).length} chapter · ${formatNumber(wordCount(chaptersOfVolume(volume.id).map((chapter) => chapter.content).join(" ")))} kata</small>
+            </span>
+            ${icon("right")}
+          </button>
+        `).join("")}
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-modal">Batal</button>
+        <button type="button" class="btn btn-primary" data-action="pick-add-volume" data-novel="${esc(novelId)}" data-volume="">${icon("plus")} Volume baru</button>
+      </div>
+    `);
+  }
+
+  function selectUploadTargetVolume(volumeId) {
+    const draft = state.upload;
+    if (!draft.novelId) return;
+
+    const volume = volumeId
+      ? state.volumes.find((item) => item.id === volumeId && item.novelId === draft.novelId)
+      : null;
+    const existingVolumes = volumesOf(draft.novelId);
+    const nextVolumeNumber = existingVolumes.reduce((max, item) => Math.max(max, item.number || 0), 0) + 1;
+    const existingChapters = volume ? chaptersOfVolume(volume.id) : [];
+    const chapterStart = volume
+      ? existingChapters.reduce((max, chapter) => Math.max(max, chapter.number || 0), 0) + 1
+      : 1;
+    const current = draft.volumes[0];
+
+    draft.targetVolumeId = volume?.id || null;
+    const draftVolumeNumber = volume?.number || nextVolumeNumber;
+    const draftVolumeTitle = volume?.title || `Volume ${draftVolumeNumber}`;
+
+    if (!current) {
+      draft.volumes = [makeDraftVolume(draftVolumeNumber, draftVolumeTitle, 3, chapterStart)];
+      render();
+      return;
+    }
+
+    current.number = draftVolumeNumber;
+    current.title = draftVolumeTitle;
+    current.chapterStart = chapterStart;
+
+    const hasFiles = current.chapters.some((chapter) => chapter.file);
+    const count = current.chapters.length || 3;
+
+    if (hasFiles) {
+      current.chapters.forEach((chapter, index) => {
+        chapter.number = chapterStart + index;
+        if (/^Chapter \d+$/i.test(String(chapter.title || "").trim())) {
+          chapter.title = `Chapter ${chapter.number}`;
+        }
+      });
+    } else {
+      current.chapters = Array.from({ length: count }, (_, index) => {
+        const previous = current.chapters[index];
+        const customTitle = previous && !/^Chapter \d+$/i.test(String(previous.title || "").trim())
+          ? previous.title
+          : "";
+        return {
+          ...makeDraftChapter(chapterStart + index),
+          title: customTitle || `Chapter ${chapterStart + index}`
+        };
+      });
+    }
+
+    render();
+  }
+
   function refreshUploadSubmitState() {
     const total = state.upload.mode === "folder"
       ? state.upload.folderParsed.length
@@ -2918,7 +3046,19 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
         case "make-volumes": {
           const count = clamp(Number($("#volume-count")?.value) || 1, 1, 100);
           const chapterCount = clamp(Number($("#chapter-count")?.value) || 0, 0, 200);
-          state.upload.volumes = Array.from({ length: count }, (_, index) => makeDraftVolume(index + 1, "", chapterCount));
+          const draft = state.upload;
+          const targetVolume = draft.targetVolumeId ? state.volumes.find((item) => item.id === draft.targetVolumeId) : null;
+          const chapterStart = draft.volumes[0]?.chapterStart || 1;
+          const existingMax = draft.novelId
+            ? volumesOf(draft.novelId).reduce((max, item) => Math.max(max, item.number || 0), 0)
+            : 0;
+          let nextNewNumber = existingMax + 1;
+          draft.volumes = Array.from({ length: count }, (_, index) => {
+            if (index === 0 && targetVolume) {
+              return makeDraftVolume(targetVolume.number, targetVolume.title, chapterCount, chapterStart);
+            }
+            return makeDraftVolume(nextNewNumber++, "", chapterCount, 1);
+          });
           render();
           break;
         }
@@ -2930,14 +3070,20 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
 
           const input = $(`[data-input="vol-chapter-count"][data-vi="${volumeIndex}"]`);
           const count = clamp(Number(input?.value) || 0, 0, 200);
-          volume.chapters = Array.from({ length: count }, (_, index) => makeDraftChapter(index + 1));
+          const start = Math.max(1, Number(volume.chapterStart) || 1);
+          volume.chapters = Array.from({ length: count }, (_, index) => makeDraftChapter(start + index));
           render();
           break;
         }
 
         case "add-volume": {
-          const nextNumber = state.upload.volumes.reduce((max, volume) => Math.max(max, volume.number), 0) + 1;
-          state.upload.volumes.push(makeDraftVolume(nextNumber, "", 3));
+          const draft = state.upload;
+          const existingMax = draft.novelId
+            ? volumesOf(draft.novelId).reduce((max, volume) => Math.max(max, volume.number || 0), 0)
+            : 0;
+          const draftMax = draft.volumes.reduce((max, volume) => Math.max(max, volume.number || 0), 0);
+          const nextNumber = Math.max(existingMax, draftMax) + 1;
+          draft.volumes.push(makeDraftVolume(nextNumber, "", 3));
           render();
           break;
         }
@@ -2949,7 +3095,10 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
 
         case "add-chapter": {
           const volume = state.upload.volumes[Number(element.dataset.vi)];
-          if (volume) volume.chapters.push(makeDraftChapter(volume.chapters.length + 1));
+          if (volume) {
+            const start = Math.max(1, Number(volume.chapterStart) || 1);
+            volume.chapters.push(makeDraftChapter(start + volume.chapters.length));
+          }
           render();
           break;
         }
@@ -3052,6 +3201,18 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
             render();
           }
           toast("Chapter berhasil dihapus.", "success");
+          break;
+        }
+
+        case "choose-add-chapter":
+          await openAddChapterModal(id);
+          break;
+
+        case "pick-add-volume": {
+          const novelId = element.dataset.novel;
+          const volumeId = element.dataset.volume || null;
+          closeModal();
+          await openUploadFor(novelId, volumeId);
           break;
         }
 
@@ -3227,6 +3388,10 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
 
         case "settings-focus":
           await toggleFocusMode();
+          break;
+
+        case "target-volume":
+          selectUploadTargetVolume(element.value);
           break;
 
         case "tts-voice":

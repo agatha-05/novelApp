@@ -7,6 +7,7 @@ Website pembaca novel statis (tanpa backend) yang bisa kamu hosting **gratis**. 
 - Upload novel lewat **pilih folder** (paling cepat) atau **manual**.
 - File per chapter: `.txt`, `.md`, `.markdown`, `.text`, `.html`, `.htm`, `.pdf`.
 - Jumlah volume dan jumlah chapter per volume bisa diatur.
+- **Tambah chapter ke volume lama**: dari halaman detail, klik **Tambah chapter**, lalu pilih volume tujuan atau buat volume baru. Chapter otomatis diberi nomor lanjutan.
 - Deteksi otomatis nomor volume/chapter dari nama folder & file.
 - Daftar isi per volume, navigasi chapter sebelumnya/berikutnya, keyboard `←`/`→`.
 - Tersimpan progres baca per chapter (lanjut baca otomatis).
@@ -31,7 +32,7 @@ Website pembaca novel statis (tanpa backend) yang bisa kamu hosting **gratis**. 
 1. Buka website.
 2. Klik **Upload Novel**.
 3. Pilih mode:
-   - **Upload dari folder**: siapkan folder seperticontoh di bawah, lalu pilih folder itu.
+   - **Upload dari folder**: siapkan folder seperti contoh di bawah, lalu pilih folder itu.
    - **Manual**: isi judul, jumlah volume, jumlah chapter per volume, lalu pilih file satu per satu.
 4. Klik **Proses & Simpan**.
 5. Buka novel dari beranda dan mulai membaca.
