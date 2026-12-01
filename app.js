@@ -1929,13 +1929,6 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
      ========================================================== */
 
   function renderSettingsPage() {
-    const settings = state.settings;
-    const themes = [
-      { value: "dark", label: "Gelap" },
-      { value: "light", label: "Terang" },
-      { value: "sepia", label: "Sepia" }
-    ];
-
     return `
       ${header("settings")}
       <main class="app-shell">
@@ -1951,12 +1944,6 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           <section class="card">
             <h2>Tampilan</h2>
             <p class="card-desc">Berlaku untuk seluruh aplikasi dan halaman baca.</p>
-            <div class="option-row">
-              <div><strong>Tema</strong><small>Pilih suasana favoritmu</small></div>
-              <div class="segmented">
-                ${themes.map((theme) => `<button class="${settings.theme === theme.value ? "active" : ""}" data-action="theme" data-theme="${theme.value}">${theme.label}</button>`).join("")}
-              </div>
-            </div>
             ${readerSettingsControls()}
           </section>
 
