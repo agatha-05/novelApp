@@ -5,10 +5,10 @@ Platform baca novel statis yang bisa di-hosting **gratis**. Pembaca bisa menjela
 ## Fitur
 
 - **Halaman platform**: Beranda, Jelajah, Ranking, Perpustakaan, Detail novel, Reader, Dashboard, dan **profil penulis**.
-- **Dashboard admin**: ringkasan statistik, kelola novel, daftar chapter, moderasi komentar, pengaturan, cadangan, dan publikasi cloud.
+- **Dashboard admin**: ringkasan statistik, kelola novel, daftar chapter, **urutan chapter drag-and-drop**, **editor + preview Markdown**, **rename massal**, **jadwal publikasi**, moderasi komentar, pengaturan, cadangan, dan publikasi cloud.
 - **Genre & status novel**: filter katalog berdasarkan genre, status, update terbaru, popularitas, atau jumlah chapter.
 - **Pembaca tanpa login**: pengunjung langsung bisa membaca.
-- **Rating & komentar publik**: rating 1–5 per perangkat dan komentar anonim yang tampil setelah disetujui admin. Statistik pembaca, rating, dan komentar tersimpan di Supabase.
+- **Rating & komentar publik**: rating 1–5 per perangkat dan komentar anonim yang tampil setelah disetujui admin. Statistik pembaca, rating, dan komentar tersimpan di Supabase. Komentar dilindungi jeda 30 detik, batas tautan, deteksi duplikat, dan batas per jam.
 - **Profil penulis otomatis**: halaman `#/author/...` berisi semua novel dari penulis yang sama.
 - **Kode admin** untuk membuka akses tulis ke data publik. Kode disimpan hanya di perangkat admin, bukan di kode sumber.
 - **Sinkronisasi Supabase**: novel yang diupload di laptop bisa dibaca dari HP/perangkat lain. Data publik disimpan di Supabase; progres baca dan penanda tetap tersimpan lokal per perangkat.
@@ -19,21 +19,29 @@ Platform baca novel statis yang bisa di-hosting **gratis**. Pembaca bisa menjela
 - Deteksi otomatis nomor volume/chapter dari nama folder & file.
 - Daftar isi per volume, navigasi chapter sebelumnya/berikutnya, keyboard `←`/`→`.
 - Tersimpan progres baca per chapter **dan paragraf terakhir** (lanjut baca otomatis tepat di posisi terakhir).
-- **Menu pembaca** (`⋯`): sorotan, penanda, riwayat, lompat ke atas/bawah chapter, mode fokus, dan pengaturan baca dalam satu menu agar toolbar HP tidak penuh.
+- **Menu pembaca** (`⋯`): sorotan, penanda, riwayat, lompat ke atas/bawah chapter, **pindah chapter cepat**, mode fokus, dan pengaturan baca dalam satu menu agar toolbar HP tidak penuh.
+- **Toolbar pembaca auto-hide**: toolbar atas menghilang saat membaca ke bawah dan muncul lagi saat scroll ke atas atau menyentuh area bacaan. Navigasi bawah juga ikut tersembunyi saat scroll di halaman non-reader.
 - **Scrollbar baca**: rel di sisi kanan bisa diklik atau ditarik untuk pindah cepat ke bagian mana pun, termasuk langsung ke bawah. Di HP, tombol **Ke atas/bawah chapter** juga tersedia di menu `⋯`.
 - **Sorot cepat**: blok/seleksi teks lalu pilih warna langsung dari popup yang muncul di dekat seleksi, tanpa perlu scroll ke bawah. Tombol sorot juga selalu ada di toolbar pembaca (shortcut `H`) untuk menandai paragraf yang sedang dibaca.
 - **Penanda**: simpan posisi baca + catatan, lalu lompat kembali ke posisi itu kapan saja (tombol Penanda / shortcut `B`).
 - **Riwayat baca**: lihat chapter terakhir yang dibuka dari menu pembaca.
 - **Cari dalam chapter** (`Ctrl+F`): sorot semua hasil, tombol hasil sebelumnya/berikutnya (`Enter`/`Shift+Enter`).
 - **Bacakan chapter** (text-to-speech): putar/jeda, pilih suara, atur kecepatan.
-- **Sorotan & catatan paragraf**: pilih teks atau sorot paragraf, pilih warna, lalu kumpulkan di panel Sorotan atau halaman detail novel. Saat teks yang sudah disorot diblok lagi, popup menawarkan ganti warna atau hapus sorotan.
+- **Sorotan & catatan paragraf**: pilih teks atau sorot paragraf, pilih warna, lalu kumpulkan di panel Sorotan atau halaman detail novel. Panel sorotan punya filter warna, pencarian teks/catatan, edit catatan, dan hapus semua sorotan chapter. Saat teks yang sudah disorot diblok lagi, popup menawarkan ganti warna atau hapus sorotan.
+- **Progres ganda**: reader menampilkan persentase chapter dan persentase seluruh novel, baik di toolbar maupun di akhir chapter.
+- **Pindah chapter cepat**: modal pencarian chapter (shortcut `C`) untuk melompat ke chapter mana pun tanpa membuka daftar isi panjang.
 - **Mode fokus** (`F`): sembunyikan tombol saat membaca, keluar lewat tombol kecil atau `F`.
-- **Streak baca & total waktu baca** di beranda.
+- **Streak baca & total waktu baca** di beranda, plus tab **Statistik** berisi grafik 14 hari, kalender 28 hari, novel yang sedang dibaca, dan chapter terakhir.
+- **Pencarian global** (`/`): cari novel, penulis, dan isi chapter sekaligus dengan cuplikan hasil.
+- **Skeleton loading** untuk panel sosial dan moderasi agar halaman terasa lebih cepat.
+- **Pilihan font lebih banyak**: Georgia, Palatino, Segoe UI, Trebuchet, Rockwell, Verdana, dan Mono.
 - Kartu **Lanjutkan dari terakhir kamu baca** di beranda + statistik chapter selesai.
 - **Ranking** berdasarkan update terbaru, jumlah chapter, popularitas lokal, atau judul.
 - Tampilan mobile seperti aplikasi: navigasi bawah (Beranda, Jelajah, Ranking, Koleksi, Dashboard), kartu novel ringkas, panel bawah untuk modal, dan tombol kontrol yang nyaman disentuh.
 - Tema terang/gelap/sepia, ukuran & jenis font, lebar halaman.
-- Pencarian novel, statistik, cover novel.
+- Pencarian novel, statistik, cover novel, dan kartu **Lanjutkan membaca** dengan cincin progres chapter + novel.
+- **Jadwal publikasi**: chapter terjadwal tidak tampil ke pembaca cloud sampai waktunya tiba; NovelKu memeriksa dan memublikasikan otomatis saat waktu tiba jika auto-push dan kode admin aktif.
+- **Notifikasi pembaruan PWA**: saat ada versi baru, muncul banner “Muat ulang” agar cache lama tidak tertinggal.
 - Cadangkan/import data ke file JSON.
 - Tampilan responsif: nyaman di HP, tablet, dan laptop + area aman untuk ponsel berponyok.
 - PWA: bisa dipasang di HP/laptop seperti aplikasi dan dibaca offline setelah dibuka sekali.
@@ -89,11 +97,12 @@ Artinya:
 ## Aktifkan sinkronisasi Supabase (gratis)
 
 1. Buat project gratis di <https://supabase.com>.
-2. Buka **SQL Editor**, lalu jalankan isi file [`supabase/schema.sql`](./supabase/schema.sql).
+2. Buka [`supabase/schema.sql`](./supabase/schema.sql), lalu ganti `GANTI-KODE-ADMIN-INI-DENGAN-KODE-PANJANG` dengan kode rahasia pilihanmu. Gunakan kode panjang (24+ karakter acak).
+3. Buka **SQL Editor**, lalu jalankan isi file `supabase/schema.sql` yang sudah kamu ubah.
    - Kalau project Supabase sudah pernah memakai versi sebelumnya, **jalankan ulang file ini** untuk menambahkan tabel statistik, rating, komentar, dan fungsi moderasi. Data lama tidak dihapus.
-3. Di file SQL, ganti `GANTI-KODE-ADMIN-INI-DENGAN-KODE-PANJANG` dengan kode rahasia pilihanmu. Gunakan kode panjang (24+ karakter acak).
-4. Buka **Settings → API**, salin **Project URL** dan **anon public key**.
-5. Isi `config.js` di folder ini:
+4. Jalankan juga [`supabase/migrations/20261202_features.sql`](./supabase/migrations/20261202_features.sql) untuk mengaktifkan penyimpanan cloud terpecah (chunk) dan anti-spam komentar di sisi server. File migrasi ini tidak berisi kode admin.
+5. Buka **Settings → API**, salin **Project URL** dan **anon public key**.
+6. Isi `config.js` di folder ini:
 
    ```js
    window.NOVELKU_CONFIG = {
@@ -103,16 +112,16 @@ Artinya:
    ```
 
    Anon key memang aman dipublikasikan. **Jangan** memakai `service_role` key.
-6. Deploy ulang folder ini (termasuk `config.js` dan folder `supabase/`).
-7. Buka **Dashboard → Pengaturan → Sinkronisasi cloud**, isi URL, anon key, dan kode admin yang sama dengan langkah 3, lalu klik **Simpan pengaturan** dan **Tes koneksi**.
-8. Klik **Kirim ke cloud** untuk publikasi pertama. Setelah itu, upload/hapus novel akan otomatis dikirim ke cloud jika opsi auto-push aktif.
-9. Di HP, buka situs yang sama. Aplikasi akan mengambil data cloud otomatis saat pertama dibuka (jika opsi auto-pull aktif).
+7. Deploy ulang folder ini (termasuk `config.js` dan folder `supabase/`).
+8. Buka **Dashboard → Pengaturan → Sinkronisasi cloud**, isi URL, anon key, dan kode admin yang sama dengan langkah 2, lalu klik **Simpan pengaturan** dan **Tes koneksi**.
+9. Klik **Kirim ke cloud** untuk publikasi pertama. Setelah itu, upload/hapus novel akan otomatis dikirim ke cloud jika opsi auto-push aktif.
+10. Di HP, buka situs yang sama. Aplikasi akan mengambil data cloud otomatis saat pertama dibuka (jika opsi auto-pull aktif).
 
-**Cara kerja keamanan:** pembaca hanya bisa **membaca** tabel `site_state` lewat kebijakan RLS. Penulisan perpustakaan hanya lewat RPC `save_site_state` yang memeriksa kode admin. Rating, komentar, dan statistik memakai RPC terpisah; komentar baru selalu `pending`, dan hanya admin yang bisa menyetujui/menghapus. Kode admin disimpan di localStorage perangkat admin dan tidak pernah ditulis ke repository. Ini bukan login akun; ini kode akses sederhana untuk dashboard.
+**Cara kerja keamanan:** pembaca hanya bisa **membaca** tabel `site_state` dan `site_state_chunks` lewat kebijakan RLS. Penulisan perpustakaan hanya lewat RPC `save_site_state` yang memeriksa kode admin. Rating, komentar, dan statistik memakai RPC terpisah; komentar baru selalu `pending`, dan hanya admin yang bisa menyetujui/menghapus. Kode admin disimpan di localStorage perangkat admin dan tidak pernah ditulis ke repository. Ini bukan login akun; ini kode akses sederhana untuk dashboard.
 
-**Catatan skala:** perpustakaan publik masih disimpan dalam satu baris JSON agar setup sederhana, sedangkan statistik/rating/komentar sudah memakai tabel terpisah. Untuk ribuan novel/chapter, pertimbangkan memecah perpustakaan menjadi tabel relasional.
+**Catatan skala:** setelah migrasi v22, perpustakaan publik disimpan sebagai potongan JSON (chunk) di `site_state_chunks` sehingga tidak terbatas pada satu baris besar. Statistik/rating/komentar tetap memakai tabel terpisah. Untuk skala sangat besar, langkah berikutnya adalah memuat chapter per novel secara lazy dari tabel relasional.
 
-**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v21`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
+**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (versi saat ini `novelku-v26`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama. Saat versi baru terpasang, banner **Versi baru tersedia** muncul dan tombol **Muat ulang** akan mengaktifkan service worker baru.
 
 ## Hosting gratis (pilih salah satu)
 
@@ -193,11 +202,12 @@ Data disimpan di IndexedDB dengan 7 object store:
 
 Konfigurasi Supabase publik ada di `config.js`; kode admin dan pengaturan cloud perangkat disimpan di localStorage (tidak masuk cadangan JSON). Data publik di Supabase:
 
-- `site_state` — satu baris JSON berisi novel, volume, chapter.
+- `site_state` — metadata/manifest perpustakaan publik.
+- `site_state_chunks` — potongan JSON berisi novel, volume, dan chapter; dibaca publik lewat RLS.
 - `site_secrets` — kode admin, tidak bisa dibaca browser.
 - `novel_stats` — total dilihat dan agregat rating per novel.
 - `novel_ratings` — rating per perangkat; tidak diekspos langsung ke browser.
-- `novel_comments` — komentar anonim dengan status `pending`/`approved`; hanya yang disetujui yang tampil.
+- `novel_comments` — komentar anonim dengan status `pending`/`approved`, `device_id` untuk anti-spam; hanya yang disetujui yang tampil.
 
 Semua akses tulis ke tabel statistik/rating/komentar lewat RPC yang sudah disiapkan di `supabase/schema.sql`.
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = "novelku-v21";
+const CACHE_NAME = "novelku-v26";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -16,8 +16,11 @@ self.addEventListener("install", (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) => cache.addAll(APP_SHELL))
-      .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
