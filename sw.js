@@ -1,4 +1,4 @@
-const CACHE_NAME = "novelku-v16";
+const CACHE_NAME = "novelku-v17";
 const APP_SHELL = [
   "./",
   "./index.html",

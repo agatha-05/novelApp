@@ -860,7 +860,13 @@
   }
 
   function normalizeCloudUrl(url) {
-    return String(url || "").trim().replace(/\/+$/, "");
+    return String(url || "")
+      .trim()
+      .replace(/\/+$/, "")
+      // Supabase Project URL tidak memakai /rest/v1. Kalau pengguna
+      // menempel REST URL atau endpoint lengkap, ambil base URL-nya saja.
+      .replace(/\/rest\/v1(?:\/.*)?$/i, "")
+      .replace(/\/rest$/i, "");
   }
 
   async function recordNovelView(novelId) {
@@ -3110,6 +3116,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
             <div class="field">
               <label>Supabase project URL</label>
               <input name="url" value="${esc(config.url)}" placeholder="https://xxxx.supabase.co" autocomplete="off" />
+              <div class="field-hint">Hanya base URL, tanpa <code>/rest/v1</code>.</div>
             </div>
             <div class="field">
               <label>Anon public key</label>
