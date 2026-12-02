@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "NovelKu — Perpustakaan Novel Pribadi",
+  "name": "NovelKu — Platform Baca Novel",
   "short_name": "NovelKu",
-  "description": "Upload, kelola volume & chapter, lalu baca novelmu sendiri. Tanpa server, gratis, dan bisa dipasang di HP.",
+  "description": "Jelajahi novel, ikuti update chapter, dan baca tanpa perlu membuat akun. Bisa dipasang di HP.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -22,17 +22,24 @@
   ],
   "shortcuts": [
     {
-      "name": "Upload novel",
-      "short_name": "Upload",
-      "description": "Tambah novel atau chapter baru",
-      "url": "./#/upload",
+      "name": "Jelajah novel",
+      "short_name": "Jelajah",
+      "description": "Cari dan temukan novel baru",
+      "url": "./#/browse",
       "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }]
     },
     {
-      "name": "Pengaturan",
-      "short_name": "Pengaturan",
-      "description": "Tema, cadangan, dan pengaturan baca",
-      "url": "./#/settings",
+      "name": "Ranking",
+      "short_name": "Ranking",
+      "description": "Lihat novel paling populer",
+      "url": "./#/rankings",
+      "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Dashboard",
+      "short_name": "Dashboard",
+      "description": "Kelola novel dan publikasi cloud",
+      "url": "./#/dashboard",
       "icons": [{ "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml" }]
     }
   ]

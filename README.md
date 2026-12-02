@@ -1,9 +1,15 @@
-# NovelKu — Perpustakaan Novel Pribadi
+# NovelKu — Platform Baca Novel
 
-Website pembaca novel statis (tanpa backend) yang bisa kamu hosting **gratis**. Kamu bisa upload novel per **file chapter**, mengelompokkannya per **volume**, lalu membacanya dengan nyaman.
+Platform baca novel statis yang bisa di-hosting **gratis**. Pembaca bisa menjelajahi katalog, membaca chapter, dan memakai fitur baca tanpa membuat akun. Pemilik situs mengelola novel dan chapter lewat dashboard dengan **kode admin**.
 
 ## Fitur
 
+- **Halaman platform**: Beranda, Jelajah, Ranking, Perpustakaan, Detail novel, Reader, dan Dashboard.
+- **Dashboard admin**: ringkasan statistik, kelola novel, daftar chapter, pengaturan, cadangan, dan publikasi cloud.
+- **Genre & status novel**: filter katalog berdasarkan genre, status, update terbaru, popularitas, atau jumlah chapter.
+- **Pembaca tanpa login**: pengunjung langsung bisa membaca.
+- **Kode admin** untuk membuka akses tulis ke data publik. Kode disimpan hanya di perangkat admin, bukan di kode sumber.
+- **Sinkronisasi Supabase**: novel yang diupload di laptop bisa dibaca dari HP/perangkat lain. Data publik disimpan di Supabase; progres baca dan penanda tetap tersimpan lokal per perangkat.
 - Upload novel lewat **pilih folder** (paling cepat) atau **manual**.
 - File per chapter: `.txt`, `.md`, `.markdown`, `.text`, `.html`, `.htm`, `.pdf`.
 - Jumlah volume dan jumlah chapter per volume bisa diatur.
@@ -20,7 +26,8 @@ Website pembaca novel statis (tanpa backend) yang bisa kamu hosting **gratis**. 
 - **Mode fokus** (`F`): sembunyikan tombol saat membaca, keluar lewat tombol kecil atau `F`.
 - **Streak baca & total waktu baca** di beranda.
 - Kartu **Lanjutkan dari terakhir kamu baca** di beranda + statistik chapter selesai.
-- Tampilan mobile seperti aplikasi: navigasi bawah (Beranda, Upload, Pengaturan), kartu novel ringkas, panel bawah untuk modal, dan tombol kontrol yang nyaman disentuh.
+- **Ranking** berdasarkan update terbaru, jumlah chapter, popularitas lokal, atau judul.
+- Tampilan mobile seperti aplikasi: navigasi bawah (Beranda, Jelajah, Ranking, Koleksi, Dashboard), kartu novel ringkas, panel bawah untuk modal, dan tombol kontrol yang nyaman disentuh.
 - Tema terang/gelap/sepia, ukuran & jenis font, lebar halaman.
 - Pencarian novel, statistik, cover novel.
 - Cadangkan/import data ke file JSON.
@@ -60,22 +67,49 @@ Aturan penamaan yang dikenali:
 
 ## Penting: di mana data disimpan?
 
-Karena ini website statis **tanpa server**, semua novel, cover, dan progres baca disimpan di **browser perangkat yang kamu pakai** (IndexedDB).
+Novel, cover, chapter, progres baca, penanda, dan sorotan disimpan di **IndexedDB browser perangkat**. Supabase dipakai untuk **perpustakaan publik** (novel, volume, chapter) agar bisa dibaca dari perangkat lain.
 
 Artinya:
 
-- ✅ Gratis, privat, tidak perlu bayar hosting/database.
-- ✅ Bisa dibaca offline setelah pertama kali dibuka.
-- ⚠️ Data tidak otomatis pindah ke HP/laptop lain.
-- ⚠️ Menghapus data browser / pakai browser lain = data hilang.
+- ✅ Pembaca tidak perlu login.
+- ✅ Novel yang dipublikasikan bisa muncul di HP/laptop lain setelah cloud diaktifkan.
+- ✅ Progres baca, penanda, dan sorotan tetap privat di masing-masing perangkat.
+- ⚠️ Tanpa Supabase, data hanya ada di perangkat tempat kamu upload.
+- ⚠️ Menghapus data browser = data lokal hilang. Data yang sudah dipublikasikan tetap ada di Supabase.
+- ⚠️ Kode admin jangan dibagikan. Siapa pun yang punya kode admin bisa mengubah perpustakaan publik.
 
-**Solusinya:** gunakan menu **Pengaturan → Unduh cadangan** secara berkala, lalu **Impor cadangan** di perangkat lain.
+**Cadangan manual:** **Dashboard → Pengaturan → Unduh cadangan**, lalu **Impor cadangan** di perangkat lain.
 
-Kalau kamu nanti ingin novel bisa diakses dari banyak perangkat dengan akun, aplikasi ini bisa dikembangkan dengan Supabase/Firebase gratis (ada batas kuota).
+## Aktifkan sinkronisasi Supabase (gratis)
+
+1. Buat project gratis di <https://supabase.com>.
+2. Buka **SQL Editor**, lalu jalankan isi file [`supabase/schema.sql`](./supabase/schema.sql).
+3. Di file SQL, ganti `GANTI-KODE-ADMIN-INI-DENGAN-KODE-PANJANG` dengan kode rahasia pilihanmu. Gunakan kode panjang (24+ karakter acak).
+4. Buka **Settings → API**, salin **Project URL** dan **anon public key**.
+5. Isi `config.js` di folder ini:
+
+   ```js
+   window.NOVELKU_CONFIG = {
+     supabaseUrl: "https://xxxx.supabase.co",
+     supabaseAnonKey: "eyJhbGciOi..."
+   };
+   ```
+
+   Anon key memang aman dipublikasikan. **Jangan** memakai `service_role` key.
+6. Deploy ulang folder ini (termasuk `config.js` dan folder `supabase/`).
+7. Buka **Dashboard → Pengaturan → Sinkronisasi cloud**, isi URL, anon key, dan kode admin yang sama dengan langkah 3, lalu klik **Simpan pengaturan** dan **Tes koneksi**.
+8. Klik **Kirim ke cloud** untuk publikasi pertama. Setelah itu, upload/hapus novel akan otomatis dikirim ke cloud jika opsi auto-push aktif.
+9. Di HP, buka situs yang sama. Aplikasi akan mengambil data cloud otomatis saat pertama dibuka (jika opsi auto-pull aktif).
+
+**Cara kerja keamanan:** pembaca hanya bisa **membaca** tabel `site_state`. Penulisan hanya lewat fungsi RPC `save_site_state` yang memeriksa kode admin. Kode admin disimpan di localStorage perangkat admin dan tidak pernah ditulis ke repository. Ini bukan login akun; ini kode akses sederhana untuk dashboard.
+
+**Catatan skala:** versi ini menyimpan seluruh perpustakaan publik dalam satu baris JSON agar setup tetap sederhana. Cocok untuk perpustakaan kecil–menengah. Kalau nanti ada ribuan novel/chapter atau butuh komentar/rating pengguna, sebaiknya pecah menjadi tabel terpisah.
+
+**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v13`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
 
 ## Hosting gratis (pilih salah satu)
 
-Aplikasi ini hanya berisi file statis: `index.html`, `styles.css`, `app.js`, `sw.js`, `manifest.webmanifest`, `icon.svg`, dan folder `vendor/` (pembaca PDF). Pastikan folder `vendor/` ikut ter-upload.
+Aplikasi ini hanya berisi file statis: `index.html`, `styles.css`, `app.js`, `config.js`, `sw.js`, `manifest.webmanifest`, `icon.svg`, folder `vendor/` (pembaca PDF), dan folder `supabase/` (SQL setup, tidak dipakai saat runtime). Pastikan `config.js` dan folder `vendor/` ikut ter-upload.
 
 ### Opsi 1 — Netlify Drop (paling cepat, tanpa Git)
 
@@ -109,6 +143,8 @@ Aplikasi ini hanya berisi file statis: `index.html`, `styles.css`, `app.js`, `sw
 
 > Catatan: service worker/PWA (tombol install & offline) hanya aktif di `https://` atau `localhost`. Semua opsi di atas sudah HTTPS.
 
+> Setelah mengubah aplikasi dan deploy ulang, naikkan `CACHE_NAME` di `sw.js` agar pengguna menerima versi terbaru.
+
 ### Memasang sebagai web app
 
 - Di HP Android/Chrome: muncul banner **Pasang sekarang** di beranda, atau pilih menu browser **Install app / Add to Home screen**.
@@ -140,13 +176,15 @@ Di Laragon: taruh folder ini di `C:\laragon\www\novelApp`, lalu akses `http://no
 
 Data disimpan di IndexedDB dengan 7 object store:
 
-- `novels` — judul, penulis, sinopsis, cover.
+- `novels` — judul, penulis, sinopsis, cover, genre, status, jumlah dibaca.
 - `volumes` — nomor & judul volume.
 - `chapters` — nomor, judul, isi, nama file, progres baca, waktu baca terakhir.
 - `bookmarks` — novel/chapter, persentase posisi, catatan, waktu dibuat.
 - `highlights` — novel/chapter, nomor paragraf, teks, warna, catatan.
 - `readingDays` — tanggal, total detik baca, chapter selesai per hari.
 - `settings` — tema, font, ukuran teks, suara/kecepatan baca, mode fokus.
+
+Konfigurasi Supabase publik ada di `config.js`; kode admin dan pengaturan cloud perangkat disimpan di localStorage (tidak masuk cadangan JSON). Data publik di Supabase: tabel `site_state` (satu baris JSON berisi novel, volume, chapter) dan `site_secrets` (kode admin, tidak bisa dibaca browser).
 
 Catatan: database otomatis dinaikkan ke versi 3 saat pembaruan pertama dibuka; data lama tetap aman. Waktu baca hanya dihitung saat halaman pembaca terbuka dan tab aktif. Fitur bacakan memakai suara yang tersedia di browser/perangkat; kualitas suara berbeda tiap perangkat.
 

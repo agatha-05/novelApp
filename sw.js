@@ -1,8 +1,9 @@
-const CACHE_NAME = "novelku-v9";
+const CACHE_NAME = "novelku-v13";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
+  "./config.js",
   "./app.js",
   "./manifest.webmanifest",
   "./icon.svg",
