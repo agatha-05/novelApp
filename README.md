@@ -110,7 +110,7 @@ Artinya:
 
 **Catatan skala:** perpustakaan publik masih disimpan dalam satu baris JSON agar setup sederhana, sedangkan statistik/rating/komentar sudah memakai tabel terpisah. Untuk ribuan novel/chapter, pertimbangkan memecah perpustakaan menjadi tabel relasional.
 
-**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v17`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
+**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v18`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
 
 ## Hosting gratis (pilih salah satu)
 

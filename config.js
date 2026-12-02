@@ -5,6 +5,6 @@
 // ============================================================
 
 window.NOVELKU_CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: ""
+  supabaseUrl: "https://sixfqzomiyzwezpalpuk.supabase.co",
+  supabaseAnonKey: "sb_publishable_DLPmJ6rD_xgvz7y4pTow2w_4L9SXKcs"
 };
