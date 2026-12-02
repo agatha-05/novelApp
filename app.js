@@ -4040,15 +4040,25 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
 
   let selectionPopupData = null;
   let selectionCheckTimer = null;
+  let selectionDismissed = false;
+  let selectionPointerStart = null;
+
+  function cancelSelectionCheck() {
+    if (!selectionCheckTimer) return;
+    clearTimeout(selectionCheckTimer);
+    selectionCheckTimer = null;
+  }
 
   function hideSelectionPopup() {
     const popup = $("#selection-pop");
     if (popup) popup.remove();
     selectionPopupData = null;
-    if (selectionCheckTimer) {
-      clearTimeout(selectionCheckTimer);
-      selectionCheckTimer = null;
-    }
+  }
+
+  function resetSelectionPopup() {
+    cancelSelectionCheck();
+    hideSelectionPopup();
+    selectionDismissed = true;
   }
 
   function readerSelectionInfo() {
@@ -4095,6 +4105,19 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
 
     if (!segments.length) return null;
 
+    const existingHighlights = [];
+    $$("mark.hl[data-highlight]", article).forEach((mark) => {
+      try {
+        if (!range.intersectsNode(mark)) return;
+      } catch {
+        return;
+      }
+      const id = mark.dataset.highlight;
+      if (!id || existingHighlights.some((item) => item.id === id)) return;
+      const highlight = state.highlights.find((item) => item.id === id);
+      if (highlight) existingHighlights.push(highlight);
+    });
+
     let rect = range.getBoundingClientRect();
     if (!rect.width && !rect.height) {
       const first = article.querySelector(`[data-block="${segments[0].blockIndex}"]`);
@@ -4106,6 +4129,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       blockIndex: segments[0].blockIndex,
       text,
       segments,
+      existingHighlights,
       rect
     };
   }
@@ -4131,9 +4155,31 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     popup.style.visibility = "visible";
   }
 
+  function refreshSelectionPopupPosition() {
+    if (!selectionPopupData) return;
+
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount || selection.isCollapsed) {
+      hideSelectionPopup();
+      return;
+    }
+
+    const range = selection.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height)) return;
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+      hideSelectionPopup();
+      return;
+    }
+
+    selectionPopupData.rect = rect;
+    positionSelectionPopup(rect);
+  }
+
   function showSelectionPopup(info) {
     if (!info) return;
     selectionPopupData = info;
+    selectionDismissed = false;
 
     let popup = $("#selection-pop");
     if (!popup) {
@@ -4141,21 +4187,34 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       popup.id = "selection-pop";
       popup.className = "selection-pop";
       popup.setAttribute("role", "dialog");
-      popup.setAttribute("aria-label", "Beri warna sorotan");
       document.body.appendChild(popup);
     }
 
+    const existingHighlights = info.existingHighlights || [];
+    const hasExisting = existingHighlights.length > 0;
+    const activeColors = new Set(existingHighlights.map((highlight) => highlight.color));
+    const activeColor = activeColors.size === 1 ? [...activeColors][0] : "";
+
+    popup.setAttribute("aria-label", hasExisting ? "Ganti atau hapus sorotan" : "Beri warna sorotan");
     popup.innerHTML = `
       <div class="selection-pop-head">
-        <strong>Beri warna?</strong>
+        <strong>${hasExisting ? "Ganti atau hapus?" : "Beri warna?"}</strong>
         <button type="button" class="selection-pop-close" data-action="close-selection-pop" aria-label="Tutup popup">${icon("close")}</button>
       </div>
       <div class="selection-pop-row">
-        ${HIGHLIGHT_COLORS.map((color) => `
-          <button type="button" class="selection-color hl-${color}" data-action="quick-highlight" data-color="${color}" aria-label="Sorot ${HIGHLIGHT_LABELS[color]}" title="Sorot ${HIGHLIGHT_LABELS[color]}"></button>
-        `).join("")}
-        <button type="button" class="selection-pop-note" data-action="selection-note" aria-label="Sorot dengan catatan" title="Sorot dengan catatan">${icon("edit")}</button>
-      </div>`;
+        ${HIGHLIGHT_COLORS.map((color) => {
+          const active = activeColor === color;
+          return `
+            <button type="button" class="selection-color hl-${color}${active ? " active" : ""}" data-action="quick-highlight" data-color="${color}" aria-label="Sorot ${HIGHLIGHT_LABELS[color]}" aria-pressed="${active}" title="Sorot ${HIGHLIGHT_LABELS[color]}"></button>
+          `;
+        }).join("")}
+        ${hasExisting
+          ? ""
+          : `<button type="button" class="selection-pop-note" data-action="selection-note" aria-label="Sorot dengan catatan" title="Sorot dengan catatan">${icon("edit")}</button>`}
+      </div>
+      ${hasExisting ? `
+        <button type="button" class="selection-pop-remove" data-action="quick-delete-highlight">${icon("trash")} Hapus sorotan</button>
+      ` : ""}`;
 
     popup.style.visibility = "hidden";
     popup.style.left = "0px";
@@ -4166,18 +4225,18 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     });
   }
 
-  function scheduleReaderSelectionPopup() {
-    if (selectionCheckTimer) clearTimeout(selectionCheckTimer);
+  function scheduleReaderSelectionPopup(delay = 180) {
+    cancelSelectionCheck();
     selectionCheckTimer = setTimeout(() => {
       selectionCheckTimer = null;
-      if (state.route.name !== "read") {
+      if (state.route.name !== "read" || selectionDismissed) {
         hideSelectionPopup();
         return;
       }
       const info = readerSelectionInfo();
       if (info) showSelectionPopup(info);
       else hideSelectionPopup();
-    }, 260);
+    }, delay);
   }
 
   async function applyQuickHighlight(color) {
@@ -4186,11 +4245,37 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
 
     const chapter = chapterById(data.chapterId);
     if (!chapter) {
-      hideSelectionPopup();
+      resetSelectionPopup();
       return;
     }
 
     const safeColor = HIGHLIGHT_COLORS.includes(color) ? color : "yellow";
+    const existingHighlights = data.existingHighlights || [];
+
+    resetSelectionPopup();
+    window.getSelection()?.removeAllRanges();
+
+    if (existingHighlights.length) {
+      try {
+        await flushProgress();
+        chapter.lastBlock = data.blockIndex;
+        chapter.progress = Math.round(clamp(state.reader.progress, 0, 100));
+        await putOne("chapters", chapter);
+        for (const item of existingHighlights) {
+          const record = state.highlights.find((highlight) => highlight.id === item.id);
+          if (record) await putOne("highlights", { ...record, color: safeColor });
+        }
+        state.reader.restoreProgress = Math.round(clamp(state.reader.progress, 0, 100));
+        state.reader.restoreBlock = data.blockIndex;
+        await loadAll();
+        render();
+        toast(`Warna sorotan diubah ke ${HIGHLIGHT_LABELS[safeColor]}.`, "success");
+      } catch (error) {
+        toast(error?.message || "Gagal mengubah warna sorotan.", "error");
+      }
+      return;
+    }
+
     const segments = (data.segments?.length ? data.segments : [{ blockIndex: data.blockIndex, text: data.text }])
       .map((segment) => ({
         blockIndex: clamp(Number(segment.blockIndex) || 0, 0, 5000),
@@ -4199,7 +4284,6 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       .filter((segment) => segment.text);
 
     if (!segments.length) {
-      hideSelectionPopup();
       toast("Teks yang dipilih kosong.", "error");
       return;
     }
@@ -4217,9 +4301,6 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       createdAt
     }));
 
-    hideSelectionPopup();
-    window.getSelection()?.removeAllRanges();
-
     try {
       await flushProgress();
       chapter.lastBlock = data.blockIndex;
@@ -4233,6 +4314,36 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       toast(`Sorotan ${HIGHLIGHT_LABELS[safeColor]} disimpan.`, "success");
     } catch (error) {
       toast(error?.message || "Gagal menyimpan sorotan.", "error");
+    }
+  }
+
+  async function deleteSelectionHighlights() {
+    const data = selectionPopupData;
+    if (!data) return;
+
+    const chapter = chapterById(data.chapterId);
+    const ids = Array.from(new Set((data.existingHighlights || []).map((highlight) => highlight.id).filter(Boolean)));
+    if (!chapter || !ids.length) {
+      resetSelectionPopup();
+      return;
+    }
+
+    resetSelectionPopup();
+    window.getSelection()?.removeAllRanges();
+
+    try {
+      await flushProgress();
+      chapter.lastBlock = data.blockIndex;
+      chapter.progress = Math.round(clamp(state.reader.progress, 0, 100));
+      await putOne("chapters", chapter);
+      await deleteMany("highlights", ids);
+      state.reader.restoreProgress = Math.round(clamp(state.reader.progress, 0, 100));
+      state.reader.restoreBlock = data.blockIndex;
+      await loadAll();
+      render();
+      toast(ids.length > 1 ? `${ids.length} sorotan dihapus.` : "Sorotan dihapus.", "success");
+    } catch (error) {
+      toast(error?.message || "Gagal menghapus sorotan.", "error");
     }
   }
 
@@ -4256,7 +4367,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     if (!block) return;
 
     const text = preset?.segments?.[0]?.text || selected || block.content;
-    hideSelectionPopup();
+    resetSelectionPopup();
 
     openModal(`
       <h3>Sorot paragraf</h3>
@@ -4680,7 +4791,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
   }
 
   function render() {
-    hideSelectionPopup();
+    resetSelectionPopup();
     state.route = parseHash();
     if (state.route.name !== "read" && state.tts.playing) stopTts(true);
     applySettings();
@@ -4884,9 +4995,6 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     ) {
       closeReaderMenu();
     }
-
-    const inSelectionPopup = event.target instanceof Element && Boolean(event.target.closest("#selection-pop"));
-    if (!inSelectionPopup) hideSelectionPopup();
 
     const link = event.target instanceof Element ? event.target.closest('a[href^="#/"]') : null;
     if (link && state.route.name === "read") await flushProgress();
@@ -5103,15 +5211,19 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           await applyQuickHighlight(element.dataset.color);
           break;
 
+        case "quick-delete-highlight":
+          await deleteSelectionHighlights();
+          break;
+
         case "selection-note": {
           const data = selectionPopupData;
-          hideSelectionPopup();
+          resetSelectionPopup();
           openHighlightModal(data);
           break;
         }
 
         case "close-selection-pop":
-          hideSelectionPopup();
+          resetSelectionPopup();
           break;
 
         case "delete-highlight":
@@ -5633,7 +5745,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
 
   let scrollTicking = false;
   window.addEventListener("scroll", () => {
-    if (state.route.name === "read") hideSelectionPopup();
+    if (state.route.name === "read" && selectionPopupData) refreshSelectionPopupPosition();
     if (scrollTicking) return;
     scrollTicking = true;
     requestAnimationFrame(() => {
@@ -5642,15 +5754,54 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     });
   }, { passive: true });
 
-  document.addEventListener("selectionchange", scheduleReaderSelectionPopup);
+  window.addEventListener("resize", () => {
+    if (state.route.name === "read" && selectionPopupData) refreshSelectionPopupPosition();
+  });
+
+  document.addEventListener("selectionchange", () => {
+    if (state.route.name !== "read") return;
+    selectionDismissed = false;
+    scheduleReaderSelectionPopup(180);
+  });
+
   document.addEventListener("pointerdown", (event) => {
     if (event.target instanceof Element && event.target.closest("#selection-pop")) return;
+    selectionPointerStart = { x: event.clientX, y: event.clientY, time: Date.now() };
+    selectionDismissed = true;
     hideSelectionPopup();
+  }, { passive: true });
+
+  const finishSelectionPointer = (event) => {
+    if (event.target instanceof Element && event.target.closest("#selection-pop")) return;
+    const start = selectionPointerStart;
+    selectionPointerStart = null;
+    if (!start || state.route.name !== "read") return;
+
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest("#reader-content")) return;
+    if (target.closest("button, a, input, textarea, select, label")) return;
+
+    const point = event.changedTouches?.[0] || event;
+    const dx = Number(point.clientX) - start.x;
+    const dy = Number(point.clientY) - start.y;
+    const held = Date.now() - start.time;
+    if (held < 180 && Math.hypot(dx, dy) < 8) return;
+
+    selectionDismissed = false;
+    scheduleReaderSelectionPopup(80);
+  };
+
+  document.addEventListener("pointerup", finishSelectionPointer);
+  document.addEventListener("pointercancel", () => { selectionPointerStart = null; });
+  document.addEventListener("contextmenu", () => {
+    if (state.route.name !== "read") return;
+    selectionDismissed = false;
+    scheduleReaderSelectionPopup(240);
   });
 
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
-      hideSelectionPopup();
+      resetSelectionPopup();
       closeModal();
       closeDrawers();
       closeReaderMenu();

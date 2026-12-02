@@ -26,7 +26,7 @@ Platform baca novel statis yang bisa di-hosting **gratis**. Pembaca bisa menjela
 - **Riwayat baca**: lihat chapter terakhir yang dibuka dari menu pembaca.
 - **Cari dalam chapter** (`Ctrl+F`): sorot semua hasil, tombol hasil sebelumnya/berikutnya (`Enter`/`Shift+Enter`).
 - **Bacakan chapter** (text-to-speech): putar/jeda, pilih suara, atur kecepatan.
-- **Sorotan & catatan paragraf**: pilih teks atau sorot paragraf, pilih warna, lalu kumpulkan di panel Sorotan atau halaman detail novel.
+- **Sorotan & catatan paragraf**: pilih teks atau sorot paragraf, pilih warna, lalu kumpulkan di panel Sorotan atau halaman detail novel. Saat teks yang sudah disorot diblok lagi, popup menawarkan ganti warna atau hapus sorotan.
 - **Mode fokus** (`F`): sembunyikan tombol saat membaca, keluar lewat tombol kecil atau `F`.
 - **Streak baca & total waktu baca** di beranda.
 - Kartu **Lanjutkan dari terakhir kamu baca** di beranda + statistik chapter selesai.
@@ -112,7 +112,7 @@ Artinya:
 
 **Catatan skala:** perpustakaan publik masih disimpan dalam satu baris JSON agar setup sederhana, sedangkan statistik/rating/komentar sudah memakai tabel terpisah. Untuk ribuan novel/chapter, pertimbangkan memecah perpustakaan menjadi tabel relasional.
 
-**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v20`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
+**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v21`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
 
 ## Hosting gratis (pilih salah satu)
 

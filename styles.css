@@ -1481,9 +1481,14 @@ mark.hl-pink { background: rgba(255, 130, 190, 0.32); }
 }
 
 .selection-color:hover,
-.selection-color:focus-visible {
+.selection-color:focus-visible,
+.selection-color.active {
   transform: scale(1.08);
   border-color: var(--text);
+}
+
+.selection-color.active {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text);
 }
 
 .selection-color.hl-yellow { background: #ffd640; }
@@ -1514,6 +1519,33 @@ mark.hl-pink { background: rgba(255, 130, 190, 0.32); }
 .selection-pop-note .icon {
   width: 15px;
   height: 15px;
+}
+
+.selection-pop-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(251, 113, 133, 0.34);
+  border-radius: 10px;
+  background: rgba(251, 113, 133, 0.1);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.selection-pop-remove:hover,
+.selection-pop-remove:focus-visible {
+  border-color: var(--danger);
+  background: rgba(251, 113, 133, 0.18);
+}
+
+.selection-pop-remove .icon {
+  width: 14px;
+  height: 14px;
 }
 
 @keyframes selection-pop-in {
