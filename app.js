@@ -22,6 +22,8 @@
   const SUPPORTED_EXT = ["txt", "md", "markdown", "text", "html", "htm", "pdf"];
   const HIGHLIGHT_COLORS = ["yellow", "green", "blue", "pink"];
   const CLOUD_STORAGE_KEY = "novelku-cloud-config";
+  const DEVICE_STORAGE_KEY = "novelku-device-id";
+  const COMMENT_NAME_KEY = "novelku-comment-name";
   const NOVEL_GENRES = [
     "Fantasi",
     "Romansa",
@@ -98,6 +100,17 @@
     }).format(new Date(timestamp));
   }
 
+  function formatDateTime(timestamp) {
+    if (!timestamp) return "—";
+    return new Intl.DateTimeFormat("id-ID", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(new Date(timestamp));
+  }
+
   function dateKey(timestamp = Date.now()) {
     const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
     const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -171,6 +184,8 @@
     chart: '<path d="M4 20V11M10 20V4M16 20v-6M22 20H2"/>',
     star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/>',
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+    message: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     cloud: '<path d="M7 18h10a4 4 0 0 0 .7-7.94A6 6 0 0 0 6.2 9.5 4.25 4.25 0 0 0 7 18Z"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/>',
     lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'
@@ -335,7 +350,9 @@
     installDismissed: false,
     installed: false,
     booted: false,
-    viewedNovelIds: new Set()
+    viewedNovelIds: new Set(),
+    socialViewPromises: new Map(),
+    deviceId: ""
   };
 
   async function loadAll() {
@@ -557,6 +574,129 @@
     return "Terhubung sebagai admin";
   }
 
+  function deviceId() {
+    if (state.deviceId) return state.deviceId;
+
+    try {
+      state.deviceId = localStorage.getItem(DEVICE_STORAGE_KEY) || "";
+    } catch {
+      state.deviceId = "";
+    }
+
+    if (!state.deviceId) {
+      state.deviceId = uid("dev");
+      try {
+        localStorage.setItem(DEVICE_STORAGE_KEY, state.deviceId);
+      } catch {
+        // ID tetap dipakai selama sesi ini meskipun localStorage diblokir.
+      }
+    }
+
+    return state.deviceId;
+  }
+
+  async function socialRpc(name, body) {
+    const config = cloudConfig();
+    if (!cloudReady(config)) throw new Error("Supabase belum dihubungkan. Isi config.js atau pengaturan cloud dulu.");
+
+    const response = await cloudRequest(
+      `${normalizeCloudUrl(config.url)}/rest/v1/rpc/${encodeURIComponent(name)}`,
+      {
+        method: "POST",
+        headers: cloudHeaders(config),
+        body: JSON.stringify(body || {})
+      }
+    );
+
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`Gagal memproses ${name} (${response.status}). ${detail.slice(0, 180)}`);
+    }
+
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  function ensureGlobalView(novelId) {
+    if (!novelId || !cloudReady()) return Promise.resolve(null);
+    if (state.socialViewPromises.has(novelId)) return state.socialViewPromises.get(novelId);
+
+    const promise = socialRpc("increment_novel_view", { p_novel_id: novelId })
+      .catch((error) => {
+        console.warn("Gagal mencatat pembaca global:", error);
+        return null;
+      });
+    state.socialViewPromises.set(novelId, promise);
+    return promise;
+  }
+
+  async function socialFetch(novelId) {
+    return socialRpc("get_novel_social", {
+      p_novel_id: novelId,
+      p_device_id: deviceId()
+    });
+  }
+
+  async function socialRate(novelId, rating) {
+    return socialRpc("rate_novel", {
+      p_novel_id: novelId,
+      p_device_id: deviceId(),
+      p_rating: clamp(Number(rating) || 0, 1, 5)
+    });
+  }
+
+  async function socialSubmitComment(novelId, authorName, body) {
+    return socialRpc("submit_comment", {
+      p_novel_id: novelId,
+      p_author_name: authorName,
+      p_body: body
+    });
+  }
+
+  async function socialAdminListComments() {
+    const config = cloudConfig();
+    if (!String(config.adminKey || "").trim()) throw new Error("Isi kode admin di pengaturan cloud dulu.");
+    return socialRpc("admin_list_comments", { admin_key: config.adminKey });
+  }
+
+  async function socialAdminModerateComment(commentId, status) {
+    const config = cloudConfig();
+    if (!String(config.adminKey || "").trim()) throw new Error("Isi kode admin di pengaturan cloud dulu.");
+    return socialRpc("admin_moderate_comment", {
+      admin_key: config.adminKey,
+      comment_id: commentId,
+      new_status: status
+    });
+  }
+
+  async function socialAdminDeleteComment(commentId) {
+    const config = cloudConfig();
+    if (!String(config.adminKey || "").trim()) throw new Error("Isi kode admin di pengaturan cloud dulu.");
+    return socialRpc("admin_delete_comment", {
+      admin_key: config.adminKey,
+      comment_id: commentId
+    });
+  }
+
+  async function socialAdminSummary() {
+    const config = cloudConfig();
+    if (!String(config.adminKey || "").trim()) throw new Error("Isi kode admin di pengaturan cloud dulu.");
+    return socialRpc("admin_social_summary", { admin_key: config.adminKey });
+  }
+
+  async function socialAdminDeleteNovel(novelId) {
+    const config = cloudConfig();
+    if (!cloudReady(config) || !String(config.adminKey || "").trim()) return;
+    try {
+      await socialRpc("admin_delete_novel_social", {
+        admin_key: config.adminKey,
+        p_novel_id: novelId
+      });
+    } catch (error) {
+      console.warn("Gagal membersihkan data sosial novel:", error);
+    }
+  }
+
   async function saveSettings(patch) {
     state.settings = { ...state.settings, ...patch };
     await putOne("settings", { key: "app", value: state.settings });
@@ -649,6 +789,18 @@
       .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))[0] || null;
   }
 
+  function authorNameOf(novel) {
+    return String(novel?.author || "Penulis tidak diketahui").trim() || "Penulis tidak diketahui";
+  }
+
+  function normalizeAuthor(value) {
+    return String(value || "").trim().toLocaleLowerCase("id");
+  }
+
+  function authorHref(author) {
+    return `#/author/${encodeURIComponent(String(author || "Penulis tidak diketahui").trim() || "Penulis tidak diketahui")}`;
+  }
+
   function novelSearchText(novel) {
     return [
       novel.title,
@@ -717,6 +869,7 @@
     if (!novel) return;
     state.viewedNovelIds.add(novelId);
     novel.views = novelViews(novel) + 1;
+    ensureGlobalView(novelId);
     try {
       await putOne("novels", novel);
     } catch {
@@ -1430,6 +1583,235 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       </main>`;
   }
 
+  function commentName() {
+    try {
+      return localStorage.getItem(COMMENT_NAME_KEY) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function socialStarsHtml(novelId, userRating, average) {
+    const activeValue = Number(userRating) > 0 ? Number(userRating) : Math.round(Number(average) || 0);
+    return `
+      <div class="rating-stars" id="social-rating-stars">
+        ${[1, 2, 3, 4, 5].map((value) => `
+          <button type="button" class="rating-star ${value <= activeValue ? "active" : ""}" data-action="rate-novel" data-novel="${esc(novelId)}" data-rating="${value}" aria-label="Beri ${value} bintang" title="${value} bintang">
+            ${icon("star")}
+          </button>
+        `).join("")}
+      </div>`;
+  }
+
+  function socialCommentsHtml(comments) {
+    if (!comments.length) {
+      return `<div class="notice">Belum ada komentar yang tampil. Jadi yang pertama berbagi pendapat!</div>`;
+    }
+
+    return `
+      <div class="comment-list">
+        ${comments.map((comment) => {
+          const name = String(comment.author_name || "Pembaca").trim() || "Pembaca";
+          const initial = name.charAt(0).toUpperCase() || "P";
+          return `
+            <article class="comment-item">
+              <span class="comment-avatar">${esc(initial)}</span>
+              <div class="comment-body">
+                <div class="comment-head">
+                  <strong>${esc(name)}</strong>
+                  <span>${formatDateTime(comment.created_at)}</span>
+                </div>
+                <p>${esc(comment.body).replace(/\n/g, "<br>")}</p>
+              </div>
+            </article>`;
+        }).join("")}
+      </div>`;
+  }
+
+  function socialContentHtml(novelId, data) {
+    const stats = data?.stats || {};
+    const comments = Array.isArray(data?.comments) ? data.comments : [];
+    const userRating = clamp(Number(data?.user_rating) || 0, 0, 5);
+    const average = Math.max(0, Number(stats.rating_avg) || 0);
+    const ratingCount = Math.max(0, Number(stats.rating_count) || 0);
+    const views = Math.max(0, Number(stats.views) || 0);
+    const commentsCount = Math.max(0, Number(stats.comments_count) || comments.length);
+    const ratingNote = userRating > 0
+      ? `Rating kamu: ${userRating}/5. Klik bintang untuk mengubah.`
+      : ratingCount > 0
+        ? `Rata-rata ${average.toFixed(1)} dari ${formatNumber(ratingCount)} rating.`
+        : "Belum ada rating. Jadilah yang pertama memberi nilai.";
+
+    return `
+      <div class="social-head">
+        <div>
+          <div class="eyebrow">Komunitas pembaca</div>
+          <h2>Rating & komentar</h2>
+          <p>Bagikan pendapatmu. Komentar baru tampil setelah disetujui admin.</p>
+        </div>
+        <div class="social-stats">
+          <span class="social-stat">${icon("eye")}<strong id="social-views">${formatNumber(views)}</strong><span>dilihat</span></span>
+          <span class="social-stat">${icon("star")}<strong id="social-rating-avg">${ratingCount ? average.toFixed(1) : "—"}</strong><span>(<span id="social-rating-count">${formatNumber(ratingCount)}</span>)</span></span>
+          <span class="social-stat">${icon("message")}<strong id="social-comments-count">${formatNumber(commentsCount)}</strong><span>komentar</span></span>
+        </div>
+      </div>
+
+      <div class="social-grid">
+        <section class="rating-card">
+          <h3>Beri rating</h3>
+          ${socialStarsHtml(novelId, userRating, average)}
+          <p id="social-rating-note">${esc(ratingNote)}</p>
+        </section>
+
+        <form class="comment-form" data-form="social-comment" data-novel="${esc(novelId)}">
+          <h3>Tulis komentar</h3>
+          <div class="comment-fields">
+            <input name="author" maxlength="40" placeholder="Nama kamu (opsional)" value="${esc(commentName())}" />
+            <textarea name="body" maxlength="2000" minlength="3" required placeholder="Tulis pendapatmu tentang novel ini..."></textarea>
+          </div>
+          <div class="hp-field" aria-hidden="true">
+            <label>Website <input name="website" tabindex="-1" autocomplete="off" /></label>
+          </div>
+          <div class="comment-form-foot">
+            <small>Maksimal 2000 karakter. Komentar masuk antrean moderasi.</small>
+            <button class="btn btn-primary" type="submit">${icon("message")} Kirim komentar</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="social-comment-list" id="social-comment-list">
+        ${socialCommentsHtml(comments)}
+      </div>`;
+  }
+
+  async function setupNovelSocial(novelId) {
+    const root = $("#novel-social");
+    if (!root) return;
+
+    if (!cloudReady()) {
+      root.innerHTML = `
+        <div class="social-head">
+          <div>
+            <div class="eyebrow">Komunitas pembaca</div>
+            <h2>Rating & komentar</h2>
+            <p>Fitur publik ini aktif setelah Supabase dihubungkan.</p>
+          </div>
+        </div>
+        <div class="notice">Pembaca tetap tidak perlu login. Admin hanya perlu mengisi cloud sekali untuk mengaktifkan rating dan komentar.</div>
+        <button class="btn btn-sm" style="margin-top:12px" data-action="open-cloud-settings">${icon("cloud")} Hubungkan cloud</button>`;
+      return;
+    }
+
+    root.innerHTML = `<div class="social-loading">Memuat rating & komentar...</div>`;
+
+    try {
+      await ensureGlobalView(novelId);
+      const data = await socialFetch(novelId);
+      if (state.route.name !== "novel" || state.route.params[0] !== novelId) return;
+      root.innerHTML = socialContentHtml(novelId, data);
+    } catch (error) {
+      if (state.route.name !== "novel" || state.route.params[0] !== novelId) return;
+      root.innerHTML = `
+        <div class="social-head">
+          <div>
+            <div class="eyebrow">Komunitas pembaca</div>
+            <h2>Rating & komentar</h2>
+          </div>
+        </div>
+        <div class="notice">Gagal memuat rating & komentar: ${esc(error?.message || "Coba lagi nanti.")}</div>`;
+    }
+  }
+
+  function updateSocialRating(result) {
+    const average = Math.max(0, Number(result?.rating_avg) || 0);
+    const count = Math.max(0, Number(result?.rating_count) || 0);
+    const userRating = clamp(Number(result?.user_rating) || 0, 0, 5);
+
+    const avgNode = $("#social-rating-avg");
+    if (avgNode) avgNode.textContent = count ? average.toFixed(1) : "—";
+    const countNode = $("#social-rating-count");
+    if (countNode) countNode.textContent = formatNumber(count);
+
+    $$("#social-rating-stars .rating-star").forEach((button) => {
+      button.classList.toggle("active", Number(button.dataset.rating) <= userRating);
+    });
+
+    const note = $("#social-rating-note");
+    if (note) note.textContent = `Rating kamu: ${userRating}/5. Klik bintang untuk mengubah.`;
+  }
+
+  async function submitSocialComment(form) {
+    const novelId = form.dataset.novel;
+    const author = String(form.elements.author?.value || "").trim();
+    const body = String(form.elements.body?.value || "").trim();
+    const honeypot = String(form.elements.website?.value || "").trim();
+
+    if (honeypot) {
+      form.reset();
+      toast("Komentar terkirim dan menunggu persetujuan admin.", "success");
+      return;
+    }
+
+    if (body.length < 3) throw new Error("Komentar minimal 3 karakter.");
+    if (body.length > 2000) throw new Error("Komentar maksimal 2000 karakter.");
+
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit) submit.disabled = true;
+
+    try {
+      await socialSubmitComment(novelId, author, body);
+      try {
+        if (author) localStorage.setItem(COMMENT_NAME_KEY, author);
+        else localStorage.removeItem(COMMENT_NAME_KEY);
+      } catch {
+        // Nama hanya preferensi; tidak masalah kalau gagal disimpan.
+      }
+      form.elements.body.value = "";
+      toast("Komentar terkirim dan menunggu persetujuan admin.", "success");
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  }
+
+  function renderAuthor(authorName) {
+    const target = normalizeAuthor(authorName);
+    const novels = state.novels
+      .filter((novel) => normalizeAuthor(authorNameOf(novel)) === target)
+      .sort((a, b) => novelUpdatedAt(b) - novelUpdatedAt(a));
+
+    if (!novels.length) return renderNotFound("Penulis tidak ditemukan.");
+
+    const name = authorNameOf(novels[0]);
+    const chapters = novels.flatMap((novel) => chaptersOfNovel(novel.id));
+    const words = chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
+    const genres = [...new Set(novels.flatMap((novel) => novelGenres(novel)))];
+    const initial = name.charAt(0).toUpperCase() || "P";
+
+    return `
+      ${header("browse")}
+      <main class="app-shell">
+        <a class="back-link" href="#/browse">${icon("back")} Kembali ke jelajah</a>
+
+        <section class="author-hero">
+          <div class="author-avatar">${esc(initial)}</div>
+          <div class="author-copy">
+            <div class="eyebrow">Profil penulis</div>
+            <h1>${esc(name)}</h1>
+            <p>${novels.length} novel · ${formatNumber(chapters.length)} chapter · ${formatNumber(words)} kata</p>
+            <div class="novel-tags">
+              ${genres.slice(0, 8).map((genre) => `<span class="tag">${esc(genre)}</span>`).join("")}
+            </div>
+          </div>
+        </section>
+
+        <div class="section-title">
+          <h2>Karya ${esc(name)}</h2>
+          <span style="color:var(--muted);font-size:12px">${novels.length} novel</span>
+        </div>
+        <div class="novel-grid">${novels.map(novelCard).join("")}</div>
+      </main>`;
+  }
+
   function renderDetail(novelId) {
     const novel = novelById(novelId);
     if (!novel) return renderNotFound("Novel tidak ditemukan.");
@@ -1462,7 +1844,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           <section class="detail-info">
             <div class="eyebrow">Detail novel</div>
             <h1>${esc(novel.title)}</h1>
-            <div class="detail-author">oleh ${esc(novel.author || "Penulis tidak diketahui")} · diperbarui ${formatDate(novelUpdatedAt(novel))}</div>
+            <div class="detail-author">oleh <a class="author-link" href="${authorHref(authorNameOf(novel))}">${esc(authorNameOf(novel))}</a> · diperbarui ${formatDate(novelUpdatedAt(novel))}</div>
             ${novelTagsHtml(novel, 4)}
             <p class="detail-desc">${esc(novel.description || "Belum ada sinopsis.")}</p>
 
@@ -1528,6 +1910,10 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
                   }).join("")
                 : `<div class="empty"><div class="empty-icon">📂</div><h2>Belum ada volume</h2><p>Tambahkan volume baru lalu isi chapter di dalamnya.</p></div>`
             }
+
+            <section class="novel-social" id="novel-social" data-novel-id="${esc(novelId)}">
+              <div class="social-loading">Memuat rating & komentar...</div>
+            </section>
 
             <div class="section-title">
               <h2>Penanda</h2>
@@ -2817,6 +3203,120 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       </div>`;
   }
 
+  function socialSummaryHtml(data) {
+    return `
+      <div class="social-summary-grid">
+        <div class="social-summary-item"><span>Total dilihat</span><strong>${formatNumber(data?.views)}</strong></div>
+        <div class="social-summary-item"><span>Total rating</span><strong>${formatNumber(data?.ratings)}</strong></div>
+        <div class="social-summary-item"><span>Komentar menunggu</span><strong>${formatNumber(data?.comments_pending)}</strong></div>
+        <div class="social-summary-item"><span>Komentar tampil</span><strong>${formatNumber(data?.comments_approved)}</strong></div>
+      </div>`;
+  }
+
+  async function setupDashboardSocialSummary() {
+    const root = $("#social-summary");
+    if (!root) return;
+
+    if (!cloudReady()) {
+      root.innerHTML = `<div class="notice">Cloud belum terhubung. Statistik publik akan muncul setelah Supabase diisi.</div>`;
+      return;
+    }
+
+    if (!String(cloudConfig().adminKey || "").trim()) {
+      root.innerHTML = `<div class="notice">Isi kode admin di Pengaturan cloud untuk melihat statistik publik.</div>`;
+      return;
+    }
+
+    root.innerHTML = `<div class="notice">Memuat statistik publik...</div>`;
+    try {
+      const data = await socialAdminSummary();
+      if (state.route.name !== "dashboard" || state.ui.dashboardTab !== "overview") return;
+      root.innerHTML = socialSummaryHtml(data);
+    } catch (error) {
+      if (state.route.name !== "dashboard" || state.ui.dashboardTab !== "overview") return;
+      root.innerHTML = `<div class="notice">Gagal memuat statistik: ${esc(error?.message || "Coba lagi.")}</div>`;
+    }
+  }
+
+  function dashboardCommentRow(comment) {
+    const novel = novelById(comment.novel_id);
+    const approved = comment.status === "approved";
+    const name = String(comment.author_name || "Pembaca").trim() || "Pembaca";
+    return `
+      <div class="dash-comment-row">
+        <div class="dash-comment-main">
+          <div class="dash-comment-head">
+            <strong>${esc(name)}</strong>
+            <span class="comment-status ${approved ? "approved" : "pending"}">${approved ? "Tampil" : "Menunggu"}</span>
+            <small>${formatDateTime(comment.created_at)}</small>
+          </div>
+          <p>${esc(comment.body).replace(/\n/g, "<br>")}</p>
+          <small>${novel ? `<a href="#/novel/${encodeURIComponent(novel.id)}">${esc(novel.title)}</a>` : `Novel ${esc(comment.novel_id)}`}</small>
+        </div>
+        <div class="dash-row-actions">
+          ${approved
+            ? `<button class="btn btn-sm btn-ghost" data-action="moderate-comment" data-id="${esc(comment.id)}" data-status="pending" title="Sembunyikan komentar">${icon("eye")} Sembunyikan</button>`
+            : `<button class="btn btn-sm btn-primary" data-action="moderate-comment" data-id="${esc(comment.id)}" data-status="approved" title="Setujui komentar">${icon("check")} Setujui</button>`}
+          <button class="btn btn-sm btn-ghost danger-text" data-action="delete-comment" data-id="${esc(comment.id)}" title="Hapus komentar">${icon("trash")} Hapus</button>
+        </div>
+      </div>`;
+  }
+
+  function renderDashboardComments() {
+    return `
+      <section class="dash-panel" id="dash-comments-panel">
+        <div class="section-head compact-head">
+          <div>
+            <h2>${icon("message")} Moderasi komentar</h2>
+            <p>Setujui komentar sebelum tampil di halaman novel. Komentar baru selalu masuk sebagai menunggu.</p>
+          </div>
+          <div class="cloud-actions compact-actions">
+            <button class="btn btn-sm" data-action="refresh-comments">${icon("refresh")} Muat ulang</button>
+          </div>
+        </div>
+        <div id="dash-comments"><div class="notice">Memuat komentar...</div></div>
+      </section>`;
+  }
+
+  async function setupDashboardComments() {
+    const root = $("#dash-comments");
+    if (!root) return;
+
+    if (!cloudReady()) {
+      root.innerHTML = `<div class="notice">Cloud belum terhubung. Hubungkan Supabase dulu untuk menerima komentar.</div>`;
+      return;
+    }
+
+    if (!String(cloudConfig().adminKey || "").trim()) {
+      root.innerHTML = `<div class="notice">Isi kode admin di Pengaturan cloud untuk memoderasi komentar.</div>`;
+      return;
+    }
+
+    root.innerHTML = `<div class="notice">Memuat komentar...</div>`;
+    try {
+      const comments = await socialAdminListComments();
+      if (state.route.name !== "dashboard" || state.ui.dashboardTab !== "comments") return;
+      const list = Array.isArray(comments) ? comments : [];
+      const pending = list.filter((comment) => comment.status !== "approved");
+      const approved = list.filter((comment) => comment.status === "approved");
+
+      root.innerHTML = list.length
+        ? `
+          <div class="comment-moderation-summary">
+            <span>${pending.length} menunggu</span>
+            <span>${approved.length} tampil</span>
+          </div>
+          <div class="dash-comment-list">
+            ${pending.map(dashboardCommentRow).join("")}
+            ${approved.map(dashboardCommentRow).join("")}
+          </div>`
+        : `<div class="empty" style="padding:26px 14px"><div class="empty-icon">💬</div><h2>Belum ada komentar</h2><p>Komentar dari pembaca akan muncul di sini untuk disetujui.</p></div>`;
+    } catch (error) {
+      if (state.route.name !== "dashboard" || state.ui.dashboardTab !== "comments") return;
+      root.innerHTML = `<div class="notice">Gagal memuat komentar: ${esc(error?.message || "Coba lagi.")}</div>`;
+    }
+  }
+
   function renderDashboardOverview() {
     const totalWords = state.chapters.reduce((sum, chapter) => sum + wordCount(chapter.content), 0);
     const reading = readingStats();
@@ -2869,6 +3369,19 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           <span>Terakhir kirim: <strong>${cloudConfig().lastPushAt ? formatDate(cloudConfig().lastPushAt) : "belum pernah"}</strong></span>
           <span>Terakhir ambil: <strong>${cloudConfig().lastPullAt ? formatDate(cloudConfig().lastPullAt) : "belum pernah"}</strong></span>
         </div>
+      </section>
+
+      <section class="dash-panel social-overview">
+        <div class="section-head compact-head">
+          <div>
+            <h2>${icon("message")} Statistik publik</h2>
+            <p>Ringkasan pembaca, rating, dan komentar dari seluruh perangkat.</p>
+          </div>
+          <div class="cloud-actions compact-actions">
+            <button class="btn btn-sm" data-action="refresh-social-summary">${icon("refresh")} Muat ulang</button>
+          </div>
+        </div>
+        <div id="social-summary"><div class="notice">Memuat statistik publik...</div></div>
       </section>`;
   }
 
@@ -2921,6 +3434,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       { key: "overview", label: "Ringkasan" },
       { key: "novels", label: "Novel" },
       { key: "chapters", label: "Chapter" },
+      { key: "comments", label: "Komentar" },
       { key: "settings", label: "Pengaturan" }
     ];
     const tab = state.ui.dashboardTab;
@@ -2941,7 +3455,15 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           ${tabs.map((item) => `<button class="${tab === item.key ? "active" : ""}" data-action="dashboard-tab" data-tab="${item.key}">${item.label}</button>`).join("")}
         </div>
 
-        ${tab === "novels" ? renderDashboardNovels() : tab === "chapters" ? renderDashboardChapters() : tab === "settings" ? renderDashboardSettings() : renderDashboardOverview()}
+        ${tab === "novels"
+          ? renderDashboardNovels()
+          : tab === "chapters"
+            ? renderDashboardChapters()
+            : tab === "comments"
+              ? renderDashboardComments()
+              : tab === "settings"
+                ? renderDashboardSettings()
+                : renderDashboardOverview()}
       </main>`;
   }
 
@@ -3784,6 +4306,9 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       case "novel":
         html = renderDetail(state.route.params[0]);
         break;
+      case "author":
+        html = renderAuthor(state.route.params[0]);
+        break;
       case "read":
         html = renderReader(state.route.params[0], state.route.params[1]);
         break;
@@ -3806,6 +4331,9 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     if (state.route.name === "read") setupReader();
     if (state.route.name === "library") filterLibrary();
     if (state.route.name === "browse") filterBrowse();
+    if (state.route.name === "novel") setupNovelSocial(state.route.params[0]);
+    if (state.route.name === "dashboard" && state.ui.dashboardTab === "comments") setupDashboardComments();
+    if (state.route.name === "dashboard" && state.ui.dashboardTab === "overview") setupDashboardSocialSummary();
     if (state.route.name === "novel" || state.route.name === "read") {
       recordNovelView(state.route.params[0]);
     }
@@ -4005,6 +4533,65 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
         case "open-cloud-settings":
           state.ui.dashboardTab = "settings";
           await go("dashboard");
+          break;
+
+        case "rate-novel": {
+          const novelId = element.dataset.novel;
+          const rating = clamp(Number(element.dataset.rating) || 0, 1, 5);
+          if (!novelId || !rating) break;
+          element.disabled = true;
+          try {
+            const result = await socialRate(novelId, rating);
+            updateSocialRating(result);
+            toast("Rating kamu tersimpan.", "success");
+          } catch (error) {
+            toast(error?.message || "Gagal menyimpan rating.", "error");
+          } finally {
+            element.disabled = false;
+          }
+          break;
+        }
+
+        case "refresh-comments":
+          await setupDashboardComments();
+          break;
+
+        case "refresh-social-summary":
+          await setupDashboardSocialSummary();
+          break;
+
+        case "moderate-comment": {
+          element.disabled = true;
+          try {
+            await socialAdminModerateComment(id, element.dataset.status || "approved");
+            toast(element.dataset.status === "approved" ? "Komentar disetujui." : "Komentar disembunyikan.", "success");
+            await setupDashboardComments();
+          } catch (error) {
+            toast(error?.message || "Gagal mengubah komentar.", "error");
+            element.disabled = false;
+          }
+          break;
+        }
+
+        case "delete-comment":
+          confirmModal({
+            title: "Hapus komentar?",
+            message: "Komentar ini akan dihapus permanen dari Supabase.",
+            confirmLabel: "Ya, hapus",
+            action: "confirm-delete-comment",
+            id
+          });
+          break;
+
+        case "confirm-delete-comment":
+          closeModal();
+          try {
+            await socialAdminDeleteComment(id);
+            toast("Komentar berhasil dihapus.", "success");
+            await setupDashboardComments();
+          } catch (error) {
+            toast(error?.message || "Gagal menghapus komentar.", "error");
+          }
           break;
 
         case "cloud-test": {
@@ -4259,6 +4846,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           await deleteMany("chapters", chapters);
           await deleteMany("volumes", volumes);
           await deleteOne("novels", id);
+          socialAdminDeleteNovel(id);
           closeModal();
           await loadAll();
           scheduleCloudPush();
@@ -4598,6 +5186,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       if (key === "edit-novel") await saveEditedNovel(form);
       if (key === "add-bookmark") await saveBookmark(form);
       if (key === "add-highlight") await saveHighlight(form);
+      if (key === "social-comment") await submitSocialComment(form);
       if (key === "cloud-settings") saveCloudSettings(form);
     } catch (error) {
       toast(error?.message || "Gagal menyimpan.", "error");

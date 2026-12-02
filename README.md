@@ -4,10 +4,12 @@ Platform baca novel statis yang bisa di-hosting **gratis**. Pembaca bisa menjela
 
 ## Fitur
 
-- **Halaman platform**: Beranda, Jelajah, Ranking, Perpustakaan, Detail novel, Reader, dan Dashboard.
-- **Dashboard admin**: ringkasan statistik, kelola novel, daftar chapter, pengaturan, cadangan, dan publikasi cloud.
+- **Halaman platform**: Beranda, Jelajah, Ranking, Perpustakaan, Detail novel, Reader, Dashboard, dan **profil penulis**.
+- **Dashboard admin**: ringkasan statistik, kelola novel, daftar chapter, moderasi komentar, pengaturan, cadangan, dan publikasi cloud.
 - **Genre & status novel**: filter katalog berdasarkan genre, status, update terbaru, popularitas, atau jumlah chapter.
 - **Pembaca tanpa login**: pengunjung langsung bisa membaca.
+- **Rating & komentar publik**: rating 1–5 per perangkat dan komentar anonim yang tampil setelah disetujui admin. Statistik pembaca, rating, dan komentar tersimpan di Supabase.
+- **Profil penulis otomatis**: halaman `#/author/...` berisi semua novel dari penulis yang sama.
 - **Kode admin** untuk membuka akses tulis ke data publik. Kode disimpan hanya di perangkat admin, bukan di kode sumber.
 - **Sinkronisasi Supabase**: novel yang diupload di laptop bisa dibaca dari HP/perangkat lain. Data publik disimpan di Supabase; progres baca dan penanda tetap tersimpan lokal per perangkat.
 - Upload novel lewat **pilih folder** (paling cepat) atau **manual**.
@@ -67,16 +69,18 @@ Aturan penamaan yang dikenali:
 
 ## Penting: di mana data disimpan?
 
-Novel, cover, chapter, progres baca, penanda, dan sorotan disimpan di **IndexedDB browser perangkat**. Supabase dipakai untuk **perpustakaan publik** (novel, volume, chapter) agar bisa dibaca dari perangkat lain.
+Novel, cover, chapter, progres baca, penanda, dan sorotan disimpan di **IndexedDB browser perangkat**. Supabase dipakai untuk **perpustakaan publik** (novel, volume, chapter), **statistik pembaca**, **rating**, dan **komentar** agar bisa diakses dari perangkat lain.
 
 Artinya:
 
 - ✅ Pembaca tidak perlu login.
 - ✅ Novel yang dipublikasikan bisa muncul di HP/laptop lain setelah cloud diaktifkan.
 - ✅ Progres baca, penanda, dan sorotan tetap privat di masing-masing perangkat.
-- ⚠️ Tanpa Supabase, data hanya ada di perangkat tempat kamu upload.
+- ✅ Rating disimpan per perangkat (satu perangkat satu rating per novel, bisa diubah).
+- ✅ Komentar masuk antrean moderasi; hanya komentar yang disetujui yang tampil.
+- ⚠️ Tanpa Supabase, data hanya ada di perangkat tempat kamu upload dan fitur rating/komentar dinonaktifkan.
 - ⚠️ Menghapus data browser = data lokal hilang. Data yang sudah dipublikasikan tetap ada di Supabase.
-- ⚠️ Kode admin jangan dibagikan. Siapa pun yang punya kode admin bisa mengubah perpustakaan publik.
+- ⚠️ Kode admin jangan dibagikan. Siapa pun yang punya kode admin bisa mengubah perpustakaan publik dan memoderasi komentar.
 
 **Cadangan manual:** **Dashboard → Pengaturan → Unduh cadangan**, lalu **Impor cadangan** di perangkat lain.
 
@@ -84,6 +88,7 @@ Artinya:
 
 1. Buat project gratis di <https://supabase.com>.
 2. Buka **SQL Editor**, lalu jalankan isi file [`supabase/schema.sql`](./supabase/schema.sql).
+   - Kalau project Supabase sudah pernah memakai versi sebelumnya, **jalankan ulang file ini** untuk menambahkan tabel statistik, rating, komentar, dan fungsi moderasi. Data lama tidak dihapus.
 3. Di file SQL, ganti `GANTI-KODE-ADMIN-INI-DENGAN-KODE-PANJANG` dengan kode rahasia pilihanmu. Gunakan kode panjang (24+ karakter acak).
 4. Buka **Settings → API**, salin **Project URL** dan **anon public key**.
 5. Isi `config.js` di folder ini:
@@ -101,11 +106,11 @@ Artinya:
 8. Klik **Kirim ke cloud** untuk publikasi pertama. Setelah itu, upload/hapus novel akan otomatis dikirim ke cloud jika opsi auto-push aktif.
 9. Di HP, buka situs yang sama. Aplikasi akan mengambil data cloud otomatis saat pertama dibuka (jika opsi auto-pull aktif).
 
-**Cara kerja keamanan:** pembaca hanya bisa **membaca** tabel `site_state`. Penulisan hanya lewat fungsi RPC `save_site_state` yang memeriksa kode admin. Kode admin disimpan di localStorage perangkat admin dan tidak pernah ditulis ke repository. Ini bukan login akun; ini kode akses sederhana untuk dashboard.
+**Cara kerja keamanan:** pembaca hanya bisa **membaca** tabel `site_state` lewat kebijakan RLS. Penulisan perpustakaan hanya lewat RPC `save_site_state` yang memeriksa kode admin. Rating, komentar, dan statistik memakai RPC terpisah; komentar baru selalu `pending`, dan hanya admin yang bisa menyetujui/menghapus. Kode admin disimpan di localStorage perangkat admin dan tidak pernah ditulis ke repository. Ini bukan login akun; ini kode akses sederhana untuk dashboard.
 
-**Catatan skala:** versi ini menyimpan seluruh perpustakaan publik dalam satu baris JSON agar setup tetap sederhana. Cocok untuk perpustakaan kecil–menengah. Kalau nanti ada ribuan novel/chapter atau butuh komentar/rating pengguna, sebaiknya pecah menjadi tabel terpisah.
+**Catatan skala:** perpustakaan publik masih disimpan dalam satu baris JSON agar setup sederhana, sedangkan statistik/rating/komentar sudah memakai tabel terpisah. Untuk ribuan novel/chapter, pertimbangkan memecah perpustakaan menjadi tabel relasional.
 
-**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v14`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
+**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v16`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
 
 ## Hosting gratis (pilih salah satu)
 
@@ -184,7 +189,15 @@ Data disimpan di IndexedDB dengan 7 object store:
 - `readingDays` — tanggal, total detik baca, chapter selesai per hari.
 - `settings` — tema, font, ukuran teks, suara/kecepatan baca, mode fokus.
 
-Konfigurasi Supabase publik ada di `config.js`; kode admin dan pengaturan cloud perangkat disimpan di localStorage (tidak masuk cadangan JSON). Data publik di Supabase: tabel `site_state` (satu baris JSON berisi novel, volume, chapter) dan `site_secrets` (kode admin, tidak bisa dibaca browser).
+Konfigurasi Supabase publik ada di `config.js`; kode admin dan pengaturan cloud perangkat disimpan di localStorage (tidak masuk cadangan JSON). Data publik di Supabase:
+
+- `site_state` — satu baris JSON berisi novel, volume, chapter.
+- `site_secrets` — kode admin, tidak bisa dibaca browser.
+- `novel_stats` — total dilihat dan agregat rating per novel.
+- `novel_ratings` — rating per perangkat; tidak diekspos langsung ke browser.
+- `novel_comments` — komentar anonim dengan status `pending`/`approved`; hanya yang disetujui yang tampil.
+
+Semua akses tulis ke tabel statistik/rating/komentar lewat RPC yang sudah disiapkan di `supabase/schema.sql`.
 
 Catatan: database otomatis dinaikkan ke versi 3 saat pembaruan pertama dibuka; data lama tetap aman. Waktu baca hanya dihitung saat halaman pembaca terbuka dan tab aktif. Fitur bacakan memakai suara yang tersedia di browser/perangkat; kualitas suara berbeda tiap perangkat.
 

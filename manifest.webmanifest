@@ -2,7 +2,7 @@
   "id": "./",
   "name": "NovelKu — Platform Baca Novel",
   "short_name": "NovelKu",
-  "description": "Jelajahi novel, ikuti update chapter, dan baca tanpa perlu membuat akun. Bisa dipasang di HP.",
+  "description": "Jelajahi novel, beri rating, komentar, dan baca tanpa perlu membuat akun. Bisa dipasang di HP.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
