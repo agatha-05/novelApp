@@ -339,6 +339,7 @@
       chapterId: null,
       progress: 0,
       restoreProgress: 0,
+      restoreBlock: null,
       restoring: false,
       focusBlock: null,
       blocks: []
@@ -466,11 +467,13 @@
     }));
     const chapters = data.chapters.map((chapter) => {
       const local = localChapters.get(chapter.id);
-      return {
+      const next = {
         ...chapter,
         progress: local?.progress || 0,
         lastReadAt: local?.lastReadAt || null
       };
+      if (local?.lastBlock !== undefined && local.lastBlock !== null) next.lastBlock = local.lastBlock;
+      return next;
     });
 
     await Promise.all([
@@ -732,6 +735,7 @@
           : 'Georgia, "Times New Roman", serif'
     );
 
+    document.documentElement.classList.toggle("reader-active", state.route.name === "read");
     document.body.classList.toggle("reader-active", state.route.name === "read");
     document.body.classList.toggle("focus-mode", state.route.name === "read" && !!settings.focusMode);
 
@@ -920,6 +924,13 @@
     return state.bookmarks
       .filter((bookmark) => bookmark.novelId === novelId)
       .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  function bookmarkHref(novelId, bookmark) {
+    const base = `#/read/${encodeURIComponent(novelId)}/${encodeURIComponent(bookmark.chapterId)}`;
+    const block = Number(bookmark.blockIndex);
+    if (Number.isInteger(block) && block >= 0) return `${base}?block=${block}`;
+    return `${base}?at=${Math.round(clamp(Number(bookmark.percent) || 0, 0, 100))}`;
   }
 
   function bookmarksOfChapter(chapterId) {
@@ -1933,7 +1944,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
                       const chapter = chapterById(bookmark.chapterId);
                       return `
                         <div class="bookmark-item">
-                          <a class="bookmark-item-main" href="#/read/${encodeURIComponent(novelId)}/${encodeURIComponent(bookmark.chapterId)}?at=${Math.round(bookmark.percent || 0)}">
+                          <a class="bookmark-item-main" href="${bookmarkHref(novelId, bookmark)}">
                             <span class="bookmark-item-icon">${icon("bookmark")}</span>
                             <span class="bookmark-item-body">
                               <strong>${esc(chapter?.title || "Chapter")} · ${Math.round(bookmark.percent || 0)}%</strong>
@@ -2106,7 +2117,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
             ? novelBookmarks.map((bookmark) => {
                 const chapter = chapterById(bookmark.chapterId);
                 return `
-                  <a class="toc-item bookmark-toc" href="#/read/${encodeURIComponent(novel.id)}/${encodeURIComponent(bookmark.chapterId)}?at=${Math.round(bookmark.percent || 0)}">
+                  <a class="toc-item bookmark-toc" href="${bookmarkHref(novel.id, bookmark)}">
                     <span class="toc-num">${Math.round(bookmark.percent || 0)}%</span>
                     <span>
                       <strong>${esc(chapter?.title || "Chapter")}</strong>
@@ -2275,15 +2286,22 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     const parsedAt = Number(atParam);
 
     const blockParam = state.route.query.get("block");
+    const hasBlockParam = state.route.query.has("block") && blockParam !== null && blockParam !== "";
     const parsedBlock = Number(blockParam);
+    const hasLastBlock = chapter.lastBlock !== undefined && chapter.lastBlock !== null && chapter.lastBlock !== "";
+    const parsedLastBlock = Number(chapter.lastBlock);
 
     state.reader.chapterId = chapter.id;
     state.reader.progress = chapter.progress || 0;
     state.reader.restoreProgress = hasAtParam && Number.isFinite(parsedAt)
       ? clamp(parsedAt, 0, 100)
       : (chapter.progress || 0);
-    state.reader.focusBlock = state.route.query.has("block") && Number.isInteger(parsedBlock) && parsedBlock >= 0
+    state.reader.focusBlock = hasBlockParam && Number.isInteger(parsedBlock) && parsedBlock >= 0
       ? parsedBlock
+      : null;
+    const preferLastBlock = !(parsedLastBlock === 0 && (chapter.progress || 0) <= 1);
+    state.reader.restoreBlock = !hasAtParam && !hasBlockParam && hasLastBlock && preferLastBlock && (chapter.progress || 0) < 99 && Number.isInteger(parsedLastBlock) && parsedLastBlock >= 0
+      ? parsedLastBlock
       : null;
     state.reader.restoring = false;
 
@@ -2295,20 +2313,34 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
 
     return `
       <div class="reader-progress-rail"><i id="reader-progress-fill"></i></div>
+
+      <div class="reader-scroll-tools" aria-label="Navigasi posisi baca">
+        <button type="button" class="reader-scroll-jump" data-action="reader-scroll-top" aria-label="Langsung ke atas" title="Ke atas">${icon("up")}</button>
+        <div class="reader-scroll-track" id="reader-scroll-track" role="scrollbar" aria-label="Posisi baca" aria-controls="reader-content" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0" title="Tarik atau klik untuk pindah posisi">
+          <span class="reader-scroll-thumb" id="reader-scroll-thumb"></span>
+        </div>
+        <button type="button" class="reader-scroll-jump" data-action="reader-scroll-bottom" aria-label="Langsung ke bawah" title="Ke bawah">${icon("down")}</button>
+      </div>
+
       <header class="reader-topbar">
         <a class="btn btn-icon btn-ghost" href="#/novel/${encodeURIComponent(novelId)}" aria-label="Kembali">${icon("back")}</a>
         <div class="brand"><span class="brand-mark">📖</span><span>NovelKu</span></div>
         <span class="reader-book-title">${esc(novel.title)}</span>
         <span class="spacer"></span>
         <button class="btn btn-icon btn-ghost" data-action="toggle-search" aria-label="Cari dalam chapter" title="Cari dalam chapter (Ctrl+F)">${icon("search")}</button>
+        <button class="btn btn-icon btn-ghost" data-action="add-highlight" aria-label="Sorot paragraf di posisi ini" title="Sorot paragraf ini (H)">${icon("highlighter")}</button>
         <button class="btn btn-icon btn-ghost" data-action="add-bookmark" aria-label="Tambah penanda" title="Tambah penanda (B)">${icon("bookmark")}</button>
         <button class="btn btn-icon btn-ghost" data-action="toggle-toc" aria-label="Daftar isi" title="Daftar isi (M)">${icon("list")}</button>
         <button class="btn btn-icon btn-ghost" data-action="toggle-reader-menu" aria-label="Menu pembaca" aria-haspopup="menu" aria-expanded="false" title="Menu pembaca">${icon("more")}</button>
         <div class="reader-menu" id="reader-menu" role="menu" aria-label="Menu pembaca">
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="add-highlight">${icon("highlighter")} <span>Sorot paragraf ini</span></button>
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="add-bookmark">${icon("bookmark")} <span>Simpan penanda</span></button>
           <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-highlights">${icon("highlighter")} <span>Sorotan saya</span></button>
           <button type="button" class="reader-menu-item" role="menuitem" data-action="open-tts">${icon("speaker")} <span>Bacakan chapter</span></button>
           <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-bookmarks">${icon("book")} <span>Penanda saya</span></button>
           <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-history">${icon("clock")} <span>Riwayat baca</span></button>
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="reader-scroll-top">${icon("up")} <span>Ke atas chapter</span></button>
+          <button type="button" class="reader-menu-item" role="menuitem" data-action="reader-scroll-bottom">${icon("down")} <span>Ke bawah chapter</span></button>
           <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-focus">${icon("focus")} <span>Mode fokus</span></button>
           <button type="button" class="reader-menu-item" role="menuitem" data-action="toggle-reader-settings">${icon("sliders")} <span>Pengaturan baca</span></button>
         </div>
@@ -2351,7 +2383,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
             <button class="btn btn-sm btn-ghost" data-action="toggle-focus">${icon("focus")} Mode fokus</button>
             <button class="btn btn-sm btn-ghost" data-action="reset-progress" data-id="${esc(chapter.id)}">Reset progres</button>
           </div>
-          <div class="reader-hint">${Math.round(chapter.progress || 0)}% chapter ini · ${formatNumber(wordCount(chapter.content))} kata · B penanda · F fokus · Ctrl+F cari</div>
+          <div class="reader-hint">${Math.round(chapter.progress || 0)}% chapter ini · ${formatNumber(wordCount(chapter.content))} kata · B penanda · H sorot · F fokus · Ctrl+F cari</div>
         </div>
       </main>
 
@@ -3728,19 +3760,22 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     if (!chapter) return;
 
     const percent = Math.round(clamp(state.reader.progress, 0, 100));
+    const blockIndex = currentBlockIndex();
     const existing = bookmarksOfChapter(chapter.id).length;
 
     openModal(`
       <h3>Simpan penanda</h3>
       <p>
-        Posisi saat ini: <strong>${esc(chapter.title)}</strong> pada <strong>${percent}%</strong>.
+        Posisi saat ini: <strong>${esc(chapter.title)}</strong> pada <strong>${percent}%</strong>,
+        paragraf <strong>${blockIndex + 1}</strong>.
         ${existing ? `Chapter ini sudah punya ${existing} penanda.` : ""}
       </p>
       <form data-form="add-bookmark" data-chapter="${esc(chapter.id)}">
+        <input type="hidden" name="blockIndex" value="${blockIndex}" />
         <div class="field">
           <label for="bookmark-note">Catatan (opsional)</label>
           <input id="bookmark-note" name="note" maxlength="120" placeholder="Contoh: Adegan hujan di stasiun" />
-          <div class="field-hint">Penanda bisa dibuka lagi dari tombol Penanda atau halaman detail novel.</div>
+          <div class="field-hint">Penanda menyimpan posisi paragraf ini, jadi saat dibuka lagi kamu langsung kembali ke sini.</div>
         </div>
         <div class="modal-actions">
           <button type="button" class="btn btn-ghost" data-action="close-modal">Batal</button>
@@ -3753,29 +3788,39 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     const chapter = chapterById(form.dataset.chapter);
     if (!chapter) return;
 
+    const blockIndex = clamp(
+      Number(form.elements.blockIndex?.value ?? currentBlockIndex()),
+      0,
+      5000
+    );
     const bookmark = {
       id: uid("bm"),
       novelId: chapter.novelId,
       volumeId: chapter.volumeId,
       chapterId: chapter.id,
       percent: Math.round(clamp(state.reader.progress, 0, 100)),
+      blockIndex,
       note: form.elements.note.value.trim(),
       createdAt: Date.now()
     };
 
     await flushProgress();
     bookmark.percent = Math.round(clamp(state.reader.progress, 0, 100));
+    chapter.lastBlock = blockIndex;
+    chapter.progress = bookmark.percent;
+    await putOne("chapters", chapter);
     await putOne("bookmarks", bookmark);
 
     const cleanHash = `#/read/${encodeURIComponent(chapter.novelId)}/${encodeURIComponent(chapter.id)}`;
     if (location.hash !== cleanHash) history.replaceState(null, "", cleanHash);
     state.route = parseHash();
     state.reader.restoreProgress = bookmark.percent;
+    state.reader.restoreBlock = blockIndex;
 
     closeModal();
     await loadAll();
     render();
-    toast(`Penanda tersimpan di ${bookmark.percent}%.`, "success");
+    toast(`Penanda tersimpan di paragraf ${blockIndex + 1} (${bookmark.percent}%).`, "success");
   }
 
   async function deleteBookmark(id) {
@@ -4055,12 +4100,16 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     };
 
     await flushProgress();
+    chapter.lastBlock = highlight.blockIndex;
+    chapter.progress = Math.round(clamp(state.reader.progress, 0, 100));
+    await putOne("chapters", chapter);
     await putOne("highlights", highlight);
 
     const cleanHash = `#/read/${encodeURIComponent(chapter.novelId)}/${encodeURIComponent(chapter.id)}`;
     if (location.hash !== cleanHash) history.replaceState(null, "", cleanHash);
     state.route = parseHash();
     state.reader.restoreProgress = Math.round(clamp(state.reader.progress, 0, 100));
+    state.reader.restoreBlock = highlight.blockIndex;
     state.reader.focusBlock = null;
 
     closeModal();
@@ -4136,11 +4185,12 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
      Progres baca
      ========================================================== */
 
-  const saveProgress = debounce(async (chapterId, progress) => {
+  const saveProgress = debounce(async (chapterId, progress, blockIndex = null) => {
     const chapter = chapterById(chapterId);
     if (!chapter) return;
 
     chapter.progress = Math.round(clamp(progress, 0, 100));
+    if (Number.isInteger(blockIndex) && blockIndex >= 0) chapter.lastBlock = blockIndex;
     if (chapter.progress > 2) chapter.lastReadAt = Date.now();
     chapter.updatedAt = Date.now();
 
@@ -4158,19 +4208,126 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     if (fill) fill.style.width = `${clamp(progress, 0, 100)}%`;
   }
 
+  function readerScrollMetrics() {
+    const article = $("#reader-content");
+    if (!article) return null;
+
+    const start = Math.max(0, article.getBoundingClientRect().top + window.scrollY - 110);
+    return {
+      article,
+      start,
+      scrollable: Math.max(1, document.documentElement.scrollHeight - window.innerHeight - start)
+    };
+  }
+
+  function readerProgressFromScroll() {
+    const metrics = readerScrollMetrics();
+    if (!metrics) return 0;
+    const progress = clamp(((window.scrollY - metrics.start) / metrics.scrollable) * 100, 0, 100);
+    if (progress >= 99) return 100;
+    if (progress <= 1) return 0;
+    return progress;
+  }
+
+  function updateReaderScrollbar(progress) {
+    const track = $("#reader-scroll-track");
+    const thumb = $("#reader-scroll-thumb");
+    if (!track || !thumb) return;
+
+    const trackHeight = track.clientHeight;
+    if (!trackHeight) return;
+
+    const metrics = readerScrollMetrics();
+    const total = Math.max(1, (metrics?.scrollable || 1) + window.innerHeight);
+    const thumbHeight = clamp((window.innerHeight / total) * trackHeight, 30, trackHeight);
+    const travel = Math.max(0, trackHeight - thumbHeight);
+    const value = clamp(progress, 0, 100);
+
+    thumb.style.height = `${thumbHeight}px`;
+    thumb.style.transform = `translateY(${travel * (value / 100)}px)`;
+    track.setAttribute("aria-valuenow", String(Math.round(value)));
+  }
+
+  function scrollReaderTo(progress) {
+    const metrics = readerScrollMetrics();
+    if (!metrics) return;
+
+    const value = clamp(progress, 0, 100);
+    const root = document.documentElement;
+    const previousBehavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo({ top: metrics.start + metrics.scrollable * (value / 100), behavior: "instant" });
+    requestAnimationFrame(() => { root.style.scrollBehavior = previousBehavior; });
+    state.reader.progress = value;
+    updateProgressFill(value);
+    updateReaderScrollbar(value);
+    saveProgress(state.reader.chapterId, value, currentBlockIndex());
+  }
+
+  function setupReaderScrollbar() {
+    const track = $("#reader-scroll-track");
+    if (!track) return;
+
+    let dragging = false;
+    const progressAt = (clientY) => {
+      const rect = track.getBoundingClientRect();
+      return clamp(((clientY - rect.top) / Math.max(1, rect.height)) * 100, 0, 100);
+    };
+    const jumpToPointer = (clientY) => scrollReaderTo(progressAt(clientY));
+
+    track.addEventListener("pointerdown", (event) => {
+      if (event.button !== undefined && event.button !== 0) return;
+      event.preventDefault();
+      dragging = true;
+      try {
+        track.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Pointer capture tidak selalu tersedia; drag tetap jalan lewat pointermove.
+      }
+      jumpToPointer(event.clientY);
+    });
+
+    track.addEventListener("pointermove", (event) => {
+      if (!dragging) return;
+      event.preventDefault();
+      jumpToPointer(event.clientY);
+    });
+
+    const stopDrag = () => { dragging = false; };
+    track.addEventListener("pointerup", stopDrag);
+    track.addEventListener("pointercancel", stopDrag);
+    track.addEventListener("lostpointercapture", stopDrag);
+
+    track.addEventListener("keydown", (event) => {
+      const current = readerProgressFromScroll();
+      const step = event.shiftKey ? 10 : 5;
+
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        scrollReaderTo(current + step);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        scrollReaderTo(current - step);
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        scrollReaderTo(0);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        scrollReaderTo(100);
+      }
+    });
+
+    updateReaderScrollbar(readerProgressFromScroll());
+  }
+
   function handleReaderScroll() {
     if (state.route.name !== "read" || state.reader.restoring) return;
 
-    const article = $("#reader-content");
-    if (!article) return;
-
-    const start = article.getBoundingClientRect().top + window.scrollY;
-    const scrollable = Math.max(1, article.offsetHeight - window.innerHeight + 160);
-    const progress = clamp(((window.scrollY - start) / scrollable) * 100, 0, 100);
-
+    const progress = readerProgressFromScroll();
     state.reader.progress = progress;
     updateProgressFill(progress);
-    saveProgress(state.reader.chapterId, progress);
+    updateReaderScrollbar(progress);
+    saveProgress(state.reader.chapterId, progress, currentBlockIndex());
   }
 
   function setupReader() {
@@ -4179,6 +4336,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
 
     state.reader.progress = state.reader.restoreProgress || 0;
     updateProgressFill(state.reader.progress);
+    setupReaderScrollbar();
     state.reader.restoring = true;
 
     requestAnimationFrame(() => {
@@ -4191,24 +4349,43 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
       const root = document.documentElement;
       const previousBehavior = root.style.scrollBehavior;
       root.style.scrollBehavior = "auto";
+      const finishRestore = () => {
+        requestAnimationFrame(() => { root.style.scrollBehavior = previousBehavior; });
+        setTimeout(() => {
+          state.reader.restoring = false;
+          handleReaderScroll();
+        }, 300);
+      };
+      const scrollToBlock = (blockIndex) => {
+        const block = $(`#reader-content [data-block="${blockIndex}"]`);
+        if (!block) return false;
+        window.scrollTo({
+          top: Math.max(0, block.getBoundingClientRect().top + window.scrollY - 110),
+          behavior: "instant"
+        });
+        return true;
+      };
 
       if (state.reader.focusBlock !== null) {
-        const block = $(`#reader-content [data-block="${state.reader.focusBlock}"]`);
-        if (block) {
-          window.scrollTo(0, Math.max(0, block.getBoundingClientRect().top + window.scrollY - 110));
-        }
-        requestAnimationFrame(() => { root.style.scrollBehavior = previousBehavior; });
+        const found = scrollToBlock(state.reader.focusBlock);
         state.reader.focusBlock = null;
-        setTimeout(() => { state.reader.restoring = false; }, 300);
+        if (found) {
+          finishRestore();
+          return;
+        }
+      }
+
+      if (state.reader.restoreBlock !== null && scrollToBlock(state.reader.restoreBlock)) {
+        state.reader.restoreBlock = null;
+        finishRestore();
         return;
       }
 
-      const start = article.getBoundingClientRect().top + window.scrollY;
-      const scrollable = Math.max(1, article.offsetHeight - window.innerHeight + 160);
-      const target = start + scrollable * ((state.reader.restoreProgress || 0) / 100);
-      window.scrollTo(0, target);
-      requestAnimationFrame(() => { root.style.scrollBehavior = previousBehavior; });
-      setTimeout(() => { state.reader.restoring = false; }, 300);
+      const metrics = readerScrollMetrics();
+      const target = (metrics?.start || 0) + (metrics?.scrollable || 1) * ((state.reader.restoreProgress || 0) / 100);
+      window.scrollTo({ top: target, behavior: "instant" });
+      state.reader.restoreBlock = null;
+      finishRestore();
     });
   }
 
@@ -4666,6 +4843,14 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           toggleDrawer("history");
           break;
 
+        case "reader-scroll-top":
+          scrollReaderTo(0);
+          break;
+
+        case "reader-scroll-bottom":
+          scrollReaderTo(100);
+          break;
+
         case "add-bookmark":
           openBookmarkModal();
           break;
@@ -4803,6 +4988,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           if (!chapter) break;
           if ((chapter.progress || 0) < 100) recordChapterDone();
           chapter.progress = 100;
+          chapter.lastBlock = Math.max(0, chapterBlocks(chapter.content).length - 1);
           chapter.lastReadAt = Date.now();
           chapter.updatedAt = Date.now();
           await putOne("chapters", chapter);
@@ -4816,6 +5002,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
           const chapter = chapterById(id);
           if (!chapter) break;
           chapter.progress = 0;
+          chapter.lastBlock = 0;
           chapter.lastReadAt = null;
           chapter.updatedAt = Date.now();
           await putOne("chapters", chapter);
@@ -5247,6 +5434,7 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     const tag = document.activeElement?.tagName;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
     if (state.route.name !== "read") return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
 
     const chapters = chaptersOfNovel(state.route.params[0]);
     const index = chapters.findIndex((chapter) => chapter.id === state.reader.chapterId);
@@ -5269,6 +5457,21 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     if (event.key.toLowerCase() === "b") {
       event.preventDefault();
       openBookmarkModal();
+    }
+
+    if (event.key.toLowerCase() === "h") {
+      event.preventDefault();
+      openHighlightModal();
+    }
+
+    if (event.key === "Home") {
+      event.preventDefault();
+      scrollReaderTo(0);
+    }
+
+    if (event.key === "End") {
+      event.preventDefault();
+      scrollReaderTo(100);
     }
 
     if (event.key.toLowerCase() === "f") {
@@ -5328,7 +5531,13 @@ Dan kadang, pada malam hujan, ada surat baru yang muncul di teras. Selalu dituli
     if (window.speechSynthesis) {
       window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoiceOptions);
     }
-    window.addEventListener("pagehide", () => stopTts(true));
+    window.addEventListener("pagehide", () => {
+      flushProgress();
+      stopTts(true);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) flushProgress();
+    });
 
     if (
       "serviceWorker" in navigator &&
