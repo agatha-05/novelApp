@@ -105,7 +105,7 @@ Artinya:
 
 **Catatan skala:** versi ini menyimpan seluruh perpustakaan publik dalam satu baris JSON agar setup tetap sederhana. Cocok untuk perpustakaan kecil–menengah. Kalau nanti ada ribuan novel/chapter atau butuh komentar/rating pengguna, sebaiknya pecah menjadi tabel terpisah.
 
-**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v13`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
+**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v14`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
 
 ## Hosting gratis (pilih salah satu)
 

@@ -534,11 +534,12 @@
       const remoteTime = new Date(remote.updated_at).getTime() || 0;
       const localTime = state.novels.reduce((max, novel) => Math.max(max, novelUpdatedAt(novel)), 0);
       const onlySample = !state.novels.length || state.novels.every((novel) => novel.isSample);
-      const cloudManaged = Boolean(config.lastPullAt || config.lastPushAt);
+      const lastSync = Math.max(Number(config.lastPullAt) || 0, Number(config.lastPushAt) || 0);
+      const cloudManaged = Boolean(lastSync);
 
       // Jangan menimpa library lokal yang belum pernah terhubung ke cloud.
       if (!onlySample && !cloudManaged) return false;
-      if (!onlySample && remoteTime <= localTime + 1500) return false;
+      if (!onlySample && remoteTime <= Math.max(lastSync, localTime) + 1500) return false;
 
       await applyCloudLibrary(remote.data);
       saveCloudConfig({ lastPullAt: Date.now() });
