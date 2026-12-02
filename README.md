@@ -21,7 +21,7 @@ Platform baca novel statis yang bisa di-hosting **gratis**. Pembaca bisa menjela
 - Tersimpan progres baca per chapter **dan paragraf terakhir** (lanjut baca otomatis tepat di posisi terakhir).
 - **Menu pembaca** (`⋯`): sorotan, penanda, riwayat, lompat ke atas/bawah chapter, mode fokus, dan pengaturan baca dalam satu menu agar toolbar HP tidak penuh.
 - **Scrollbar baca**: rel di sisi kanan bisa diklik atau ditarik untuk pindah cepat ke bagian mana pun, termasuk langsung ke bawah. Di HP, tombol **Ke atas/bawah chapter** juga tersedia di menu `⋯`.
-- **Sorot cepat**: tombol sorot selalu ada di toolbar pembaca (shortcut `H`), jadi tidak perlu scroll ke bawah dulu untuk menandai paragraf yang sedang dibaca.
+- **Sorot cepat**: blok/seleksi teks lalu pilih warna langsung dari popup yang muncul di dekat seleksi, tanpa perlu scroll ke bawah. Tombol sorot juga selalu ada di toolbar pembaca (shortcut `H`) untuk menandai paragraf yang sedang dibaca.
 - **Penanda**: simpan posisi baca + catatan, lalu lompat kembali ke posisi itu kapan saja (tombol Penanda / shortcut `B`).
 - **Riwayat baca**: lihat chapter terakhir yang dibuka dari menu pembaca.
 - **Cari dalam chapter** (`Ctrl+F`): sorot semua hasil, tombol hasil sebelumnya/berikutnya (`Enter`/`Shift+Enter`).
@@ -112,7 +112,7 @@ Artinya:
 
 **Catatan skala:** perpustakaan publik masih disimpan dalam satu baris JSON agar setup sederhana, sedangkan statistik/rating/komentar sudah memakai tabel terpisah. Untuk ribuan novel/chapter, pertimbangkan memecah perpustakaan menjadi tabel relasional.
 
-**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v19`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
+**Catatan deploy:** setiap kali mengubah `app.js`, `styles.css`, atau `config.js`, naikkan `CACHE_NAME` di `sw.js` (misalnya `novelku-v20`). Service worker memakai cache-first, jadi tanpa menaikkan versi, pengguna lama bisa tetap melihat file lama.
 
 ## Hosting gratis (pilih salah satu)
 

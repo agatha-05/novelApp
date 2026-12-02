@@ -1410,6 +1410,123 @@ mark.hl-pink { background: rgba(255, 130, 190, 0.32); }
   text-transform: capitalize;
 }
 
+.selection-pop {
+  position: fixed;
+  z-index: 96;
+  width: min(260px, calc(100vw - 16px));
+  padding: 9px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  background: color-mix(in srgb, var(--panel) 96%, transparent);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  backdrop-filter: blur(14px);
+  user-select: none;
+  animation: selection-pop-in 0.14s ease;
+}
+
+.selection-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+.selection-pop-head strong {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.selection-pop-close {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+
+.selection-pop-close:hover,
+.selection-pop-close:focus-visible {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.selection-pop-close .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.selection-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.selection-color {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.selection-color:hover,
+.selection-color:focus-visible {
+  transform: scale(1.08);
+  border-color: var(--text);
+}
+
+.selection-color.hl-yellow { background: #ffd640; }
+.selection-color.hl-green { background: #48dc91; }
+.selection-color.hl-blue { background: #60aaff; }
+.selection-color.hl-pink { background: #ff82be; }
+
+.selection-pop-note {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel-2);
+  color: var(--muted);
+}
+
+.selection-pop-note:hover,
+.selection-pop-note:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.selection-pop-note .icon {
+  width: 15px;
+  height: 15px;
+}
+
+@keyframes selection-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .highlight-item { align-items: flex-start; }
 .highlight-item-main { flex: 1; min-width: 0; }
 .highlight-note { color: var(--accent) !important; }
